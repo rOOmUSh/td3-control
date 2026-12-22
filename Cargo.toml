@@ -39,7 +39,7 @@ rfd = { version = "0.17.2", default-features = false, features = ["common-contro
 eframe = { version = "0.36", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media", "Win32_Media_Audio", "Win32_Security", "Win32_System_Performance", "Win32_System_Threading"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Media", "Win32_Media_Audio", "Win32_Security", "Win32_System_Performance", "Win32_System_Threading"] }
 windows = { version = "0.62.2", features = ["Devices_Enumeration", "Devices_Midi", "Foundation", "Foundation_Collections"] }
 
 # Build-script only. `png` decodes the committed icon artwork into the raw
