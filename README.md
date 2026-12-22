@@ -3,11 +3,11 @@
 [![Release](https://github.com/roomush/td3-control/actions/workflows/release.yml/badge.svg)](https://github.com/roomush/td3-control/actions/workflows/release.yml)
 [![Downloads](https://img.shields.io/github/downloads/rOOmUSh/td3-control/total.svg)](https://github.com/rOOmUSh/td3-control/releases)
 
-`td3-control` is a local-first control surface, pattern editor, format toolkit, and pattern library for the Behringer TD-3.
+`td3-control` is a local-first control surface, pattern editor, format toolkit, and pattern library for the Behringer TD-3, TD-3-MO and Donner B1.
 
 It combines:
 
-- direct TD-3 MIDI control
+- direct MIDI control of the TD-3, TD-3-MO and Donner B1
 - a browser-based pattern editor
 - multi-pattern composition tools
 - progression and bassline generation
@@ -18,9 +18,14 @@ It combines:
 
 The app runs locally. There is no cloud account, no remote service, and no browser extension.
 
-## New in v1.3.1: Remote Sync and 3D Transport Controls
+## New in v1.4.0: Donner B1
 
-Version 1.3.1 adds 3D transport knobs, the application icon, configurable Remote Sync start delay, round-trip reporting, and reliable `TRIPLET` and `MORPH` mirroring between devices.
+- Donner B1 support: pattern load and save, all 128 slots, `LIVE` and `NO-LIVE` playback, and a full backup at startup. See [Donner B1](#donner-b1).
+- The launcher selects the device and its MIDI ports by itself when only one compatible device is connected.
+- `NO-LIVE` notes stay on the beat at high `GATE` values, and the `LIVE` MIDI clock no longer runs fast.
+- Playback rate correction for long recordings: `CLOCK_TRIM_PPM`.
+
+The full list is in the [changelog](CHANGELOG.md).
 
 ## Demo Video
 
@@ -57,7 +62,7 @@ Choose the package for your platform:
 - `td3-control-vX.Y.Z-windows-x86_64.zip`
 - `td3-control-vX.Y.Z-macos-aarch64.zip` for Apple Silicon
 - `td3-control-vX.Y.Z-macos-x86_64.zip` for Intel Mac
-- Linux users can also build from source with `cargo build --release`
+- `td3-control-vX.Y.Z-linux-x86_64.zip` for Linux, or build from source with `cargo build --release`
 
 Extract the zip anywhere.
 
@@ -557,6 +562,7 @@ Important keys include:
 | `WEB_BIND`               | local web server bind address                  |
 | `UI_SCRATCH_PATTERN`     | TD-3 scratch slot used by live preview/update  |
 | `UI_B1_SCRATCH_SLOT`     | Donner B1 scratch slot, 1-128 (family `b1`)    |
+| `CLOCK_TRIM_PPM`         | playback rate correction, 0 for none           |
 | `BACKUP_DIR_PATH`        | backup zip location                            |
 | `LIBRARY_DATABASE_PATH`  | Bank SQLite database path                      |
 | `PATTERN_SIDECAR_DIR`    | Bank raw-pattern payload directory             |
