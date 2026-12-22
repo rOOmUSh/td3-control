@@ -25,6 +25,8 @@ import * as history from '../history.js';
 import * as deviceBackup from '../device-backup.js';
 import * as clipboard from './progression-clipboard.js';
 import { api } from '../api.js';
+import { targetFromScratchResponse } from '../shared/device-target.js';
+import { noteDeviceStatus } from '../shared/device-name.js';
 import { auditionLaneFields } from '../shared/step-lanes.js';
 import { loadAppConfig, applyUiDefaults } from '../app-config.js';
 import { renderAllPatternRows } from './progression-row.js';
@@ -50,6 +52,7 @@ import { initTripletMorphEndpointToggle } from '../shared/triplet-morph-toggle.j
 import { morphRequestPercent } from '../shared/triplet-morph-timing.js';
 import * as tripletMorphView from './progression-triplet-morph-view.js';
 import { morphEditNotice } from '../shared/triplet-morph-editing.js';
+import { deviceName } from '../shared/device-name.js';
 
 // Render the four pattern rows into their container before any other module
 // reaches for row-pN / grid-pN / label-pN elements.
@@ -348,15 +351,13 @@ async function handleArchetypePlay(clickIdx, key) {
             return;
         }
 
-        await api.savePattern(
-            scratch.group, scratch.pattern, scratch.side,
-            bl
+        await api.savePatternAt(scratch, bl
         );
-        await api.transportStart(state.getBpm());
+        await api.transportStart(state.getBpm(), null, !!bl.triplet);
         activeBassPreviewIdx = clickIdx;
         activeBassPreviewMode = 'device';
         setPreviewButtonActive('bass-preview', clickIdx, true);
-        setStatus(`TD-3 preview: P${clickIdx + 1} ${key} → ${scratch.label}`);
+        setStatus(`${deviceName()} preview: P${clickIdx + 1} ${key} → ${scratch.label}`);
     } catch (err) {
         setStatus('Preview error: ' + err.message);
     }
@@ -374,7 +375,7 @@ async function handlePatternPreview(clickIdx) {
     const wasPlayingThis = activePatternPreviewIdx === clickIdx;
     await stopAllPreviews();
     if (wasPlayingThis) {
-        setStatus(`TD-3 pattern preview stopped`);
+        setStatus(`${deviceName()} pattern preview stopped`);
         return;
     }
     try {
@@ -399,15 +400,13 @@ async function handlePatternPreview(clickIdx) {
             return;
         }
 
-        await api.savePattern(
-            scratch.group, scratch.pattern, scratch.side,
-            state.getPattern(clickIdx)
+        await api.savePatternAt(scratch, state.getPattern(clickIdx)
         );
-        await api.transportStart(state.getBpm());
+        await api.transportStart(state.getBpm(), null, !!state.getPattern(clickIdx).triplet);
         activePatternPreviewIdx = clickIdx;
         activePatternPreviewMode = 'device';
         setPreviewButtonActive('pattern-preview', clickIdx, true);
-        setStatus(`TD-3 preview: P${clickIdx + 1} → ${scratch.label}`);
+        setStatus(`${deviceName()} preview: P${clickIdx + 1} → ${scratch.label}`);
     } catch (err) {
         setStatus('Preview error: ' + err.message);
     }
@@ -998,9 +997,7 @@ function sendActivePattern() {
     if (syncActiveAudition()) return;
     if (!state.isPlaying() || !state.isLiveUpdate() || !state.isConnected()) return;
     const idx = state.getActivePatternIndex();
-    api.savePattern(
-        scratch.group, scratch.pattern, scratch.side,
-        state.getPattern(idx)
+    api.savePatternAt(scratch, state.getPattern(idx)
     ).then(() => {
         setStatus(`P${idx + 1} sent → ${scratch.label}`);
         return transport.pushStepLane(idx);
@@ -1165,9 +1162,7 @@ async function runProgressionFlow(generateFn, { skipDeviceSendP1 = false } = {})
         }
         if (!skipDeviceSendP1 && state.isLiveUpdate() && state.isConnected()) {
             try {
-                await api.savePattern(
-                    scratch.group, scratch.pattern, scratch.side,
-                    result.patterns[0]
+                await api.savePatternAt(scratch, result.patterns[0]
                 );
                 setStatus(`Generated: ${result.label} - P1 sent → ${scratch.label}`);
             } catch (err) {
@@ -1419,6 +1414,9 @@ try {
     scratch.pattern = s.pattern;
     scratch.side = s.side;
     scratch.label = s.label;
+    Object.assign(scratch, targetFromScratchResponse(s));
+    noteDeviceStatus({ device_family: scratch.family });
+    state.setDeviceFamily(scratch.family);
     const scratchEl = document.getElementById('scratch-label');
     if (scratchEl) scratchEl.textContent = 'SCRATCH ' + s.label;
 } catch (err) {
@@ -1432,6 +1430,8 @@ history.push('progression', state.getSnapshot());
 
 selectors.init(state);
 selectors.setScratch(scratch.group, scratch.pattern, scratch.side);
+selectors.setFamily(scratch.family);
+state.onChange(() => selectors.setFamily(state.getDeviceFamily()));
 await loadScales();
 populateScaleSelect(scaleSelect);
 // Apply env scale default now that <option>s exist. The persisted-package
@@ -1534,9 +1534,7 @@ midiStatus.init(state, setStatus, async () => {
     const tl = state.getTimeline();
     const firstPatIdx = (tl.length > 0 ? tl[0] : 1) - 1;
     try {
-        await api.savePattern(
-            scratch.group, scratch.pattern, scratch.side,
-            state.getPattern(firstPatIdx)
+        await api.savePatternAt(scratch, state.getPattern(firstPatIdx)
         );
         setStatus(`P${firstPatIdx + 1} sent → ${scratch.label}`);
     } catch (err) {

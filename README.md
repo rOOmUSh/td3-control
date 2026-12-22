@@ -113,15 +113,19 @@ The script makes `target/release/td3-control` executable, checks MIDI device per
 
 When the launcher opens, choose the startup state before pressing `START`.
 
-The launcher shows `MIDI Device Ports` with separate `Input` and `Output` selectors. Pick the MIDI input and MIDI output for the device this app instance should control. When running more than one device, each app instance should use the input and output ports for only one physical TD-3-family device.
+The launcher starts with a `Device` choice: `TD-3` (also TD-3-MO) or `Donner B1`. When exactly one compatible device is plugged in, the launcher selects that device and its input and output ports by itself, whatever the configuration file names. Picking a port in either `Input` or `Output` selects the same device in the other selector and switches `Device` to the family that port name announces.
 
-The launcher also shows `Scratch Pattern Slot`. Choose a TD-3 slot such as:
+The launcher shows `MIDI Device Ports` with separate `Input` and `Output` selectors. When running more than one device, each app instance should use the input and output ports for only one physical device.
+
+For a TD-3 the launcher shows `Scratch Pattern Slot`. Choose a slot such as:
 
 ```text
 G1P1A
 ```
 
 This is the scratch slot. It is the TD-3 pattern slot the app is allowed to overwrite during preview, live update, audition, and playback handoff.
+
+For a Donner B1 the launcher shows one slot number, 1 to 128, and the same warning applies. Select that slot on the B1 itself: LIVE playback uses the slot the device has selected.
 
 Do not choose a slot that contains your only copy of an important pattern.
 
@@ -133,7 +137,7 @@ The launcher shows `Web UI Port`. This is the local browser port for this app in
 
 Use a different web port for each running app instance, for example `3030`, `3031`, and `3032`.
 
-The checkbox `Save launcher settings to TD3_CONFIG.env` stores the selected scratch slot and web port. It also stores MIDI matching when the selected input and output names are identical. If the MIDI input and output names differ, that MIDI selection is used for the launched session but is not saved as a single `MIDI_PORT_SUBSTRING` value.
+The checkbox `Save launcher settings to TD3_CONFIG.env` stores the device family, the selected scratch slot (and the B1 slot for a Donner B1) and the web port. It also stores MIDI matching when the selected input and output names are identical. If the MIDI input and output names differ, that MIDI selection is used for the launched session but is not saved as a single `MIDI_PORT_SUBSTRING` value.
 
 ### 4. Click START
 
@@ -543,14 +547,16 @@ Important keys include:
 
 | Key                      | Purpose                                        |
 | ------------------------ | ---------------------------------------------- |
-| `MIDI_PORT_SUBSTRING`    | TD-3 MIDI port matching                        |
+| `MIDI_DEVICE_FAMILY`     | `td3` (default) or `b1` for a Donner B1        |
+| `MIDI_PORT_SUBSTRING`    | device MIDI port matching                      |
 | `MIDI_STRICT_NAME_MATCH` | require exact MIDI port match                  |
 | `MIDI_TIMEOUT_MS`        | SysEx request timeout                          |
 | `MIDI_RETRIES`           | retry count for safe probe/download paths      |
 | `MIDI_DEVICE_CHANNEL`    | channel the TD-3 listens on (NO-LIVE, preview) |
 | `WEB_PORT`               | local web server port                          |
 | `WEB_BIND`               | local web server bind address                  |
-| `UI_SCRATCH_PATTERN`     | scratch slot used by live preview/update flows |
+| `UI_SCRATCH_PATTERN`     | TD-3 scratch slot used by live preview/update  |
+| `UI_B1_SCRATCH_SLOT`     | Donner B1 scratch slot, 1-128 (family `b1`)    |
 | `BACKUP_DIR_PATH`        | backup zip location                            |
 | `LIBRARY_DATABASE_PATH`  | Bank SQLite database path                      |
 | `PATTERN_SIDECAR_DIR`    | Bank raw-pattern payload directory             |
@@ -558,6 +564,17 @@ Important keys include:
 Most runtime config changes take effect after restart.
 
 Safety note: binding to `0.0.0.0` makes the local web UI reachable from other machines on the network.
+
+### Donner B1
+
+The same app, pages and API drive a Donner B1 when `MIDI_DEVICE_FAMILY=b1` (or the launcher's Donner B1 choice). What changes:
+
+- The B1 has 128 pattern slots addressed by one number. The sidebar shows a slot field instead of the group, pattern and side grid; LOAD ALL reads slots 1 to 64 because the page holds 64 patterns; PUSH walks slots from the sidebar slot, skipping the scratch slot.
+- Every save is a verified write: the device acknowledges the pattern data and the app reads the slot back and compares all bytes before reporting success.
+- Startup writes a native backup zip of all 128 slots plus the settings block into `BACKUP_DIR_PATH`. The browser bank backup is TD-3 only.
+- LIVE playback writes the scratch slot, switches the B1 to USB clock and drives it with MIDI clock. Triplet patterns run the wire clock at three quarters of the displayed tempo so a triplet cell lasts one third of a beat; the displayed BPM and the BPM knob keep the logical tempo. Pressing TRIPLET (with or without MORPH) while LIVE plays writes the new pattern and changes the wire clock at the next cycle boundary, where the B1 adopts the new pattern. The B1 plays the slot selected on the device, so select the scratch slot on the B1 once. Disconnect restores the clock source read at connect time.
+- NO-LIVE (host audition), GATE, the MIDI channel selector and the continuous triplet morph work unchanged: they send notes and never write pattern memory. Before a host audition starts, the app switches the B1 to Multi Trigger `Off Slide` (verified by acknowledgement and readback), because only that mode turns an overlapping Note On into a glide; the value read at connect time is restored on disconnect.
+- Cutoff and pitch bend controls stay hidden; ratchet and Program Change are never used. A B1 slot that holds ratchet cells or values outside the editable model is reported as unsupported on load instead of being altered.
 
 ### Multi-device playability
 

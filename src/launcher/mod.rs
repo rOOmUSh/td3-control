@@ -7,6 +7,7 @@
 pub mod app;
 pub(crate) mod child_args;
 pub mod choice;
+pub(crate) mod clock_calibration;
 pub(crate) mod device_options;
 pub mod help_text;
 pub(crate) mod icon;
@@ -44,8 +45,13 @@ pub fn run(env: &AppEnv, env_path: PathBuf) -> Result<Option<LauncherChoice>, Td
     let outcome = Arc::new(Mutex::new(choice::LauncherOutcome::default()));
     let outcome_for_app = outcome.clone();
 
+    let clock_trim_ppm = crate::clock_trim::trim_ppm_of(env.clock_trim_ppb);
+    let clock_trim_device = env.clock_trim_device.clone();
+
     let midi_substring = env.midi_port_substring.clone();
     let midi_strict = env.midi_strict_name_match;
+    let family = env.midi_device_family;
+    let b1_slot = env.ui_b1_scratch_slot;
     let web_port = env.web_port;
     let web_bind = env.web_bind.clone();
 
@@ -65,12 +71,16 @@ pub fn run(env: &AppEnv, env_path: PathBuf) -> Result<Option<LauncherChoice>, Td
         Box::new(move |_cc| {
             Ok(Box::new(app::LauncherApp::new(app::LauncherAppConfig {
                 initial,
+                family,
+                b1_slot,
                 midi_substring,
                 midi_strict,
                 web_port,
                 web_bind,
                 help_text,
                 outcome: outcome_for_app,
+                clock_trim_ppm,
+                clock_trim_device,
                 env_path,
             })))
         }),

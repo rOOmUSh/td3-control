@@ -126,9 +126,7 @@ export async function start(startSync, { resume = false } = {}) {
     // Send the first pattern to the device if live update is on
     if (devicePlayback && state.isConnected() && !resume) {
         try {
-            await api.savePattern(
-                scratchSlot.group, scratchSlot.pattern, scratchSlot.side,
-                state.getPattern(patIdx)
+            await api.savePatternAt(scratchSlot, state.getPattern(patIdx)
             );
             await pushStepLane(patIdx);
             setStatus(`Loaded P${patIdx + 1} - playing loop 1/${countNonEmpty()}`);
@@ -506,9 +504,7 @@ function advanceBeat() {
         if (nextPos >= 0 && devicePlayback && state.isConnected()) {
             const nextPatIdx = tl[nextPos] - 1;
             if (nextPatIdx !== patIdx) {
-                api.savePattern(
-                    scratchSlot.group, scratchSlot.pattern, scratchSlot.side,
-                    state.getPattern(nextPatIdx)
+                api.savePatternAt(scratchSlot, state.getPattern(nextPatIdx)
                 ).then(() => {
                     setStatus(`Pre-loaded P${nextPatIdx + 1}`);
                     return pushStepLane(nextPatIdx, { atCycleBoundary: true });

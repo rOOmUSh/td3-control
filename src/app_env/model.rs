@@ -2,6 +2,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use crate::device_protocol::DeviceFamily;
 use crate::error::Td3Error;
 use crate::formats::mid::MidiSlideMode;
 
@@ -11,15 +12,42 @@ use super::template::{write_template, DEFAULT_TEMPLATE};
 /// Fully resolved runtime config. Every field is typed and validated at load.
 #[derive(Debug, Clone)]
 pub struct AppEnv {
+    /// Hardware family behind the configured MIDI ports.
+    pub midi_device_family: DeviceFamily,
     pub midi_port_substring: String,
     pub midi_strict_name_match: bool,
     pub midi_timeout_ms: u64,
     pub midi_retries: u32,
     pub midi_device_channel: u8,
 
+    /// Rate correction applied to every scheduled time, in parts per
+    /// million, positive to run faster. Zero emits the exact musical
+    /// rate.
+    ///
+    /// The performance counter that times playback and the audio clock
+    /// that records it are separate oscillators, so a recording drifts
+    /// against its own grid even when the arithmetic is exact. The value
+    /// is measured against one audio interface and belongs to that
+    /// interface: on any other it is wrong, usually by more than the
+    /// error it was correcting.
+    pub clock_trim_ppb: i32,
+    /// Audio input the trim was measured against, so a changed interface
+    /// can be reported rather than silently trusted. Empty when the trim
+    /// was set by hand or never measured.
+    pub clock_trim_device: String,
+    /// Whether the LIVE clock records when each pulse was handed to the
+    /// port. Diagnostic, off by default, and it never changes what is
+    /// sent or when.
+    pub clock_pulse_log: bool,
+    /// Only pulses whose number divides by this are recorded. At 24
+    /// pulses per quarter note, 24 gives one entry per beat.
+    pub clock_pulse_log_every: u64,
+
     pub web_port: u16,
     pub web_bind: String,
     pub ui_scratch_pattern: String,
+    /// Donner B1 scratch slot, human number 1..=128.
+    pub ui_b1_scratch_slot: u16,
     pub ui_auto_connect_to_midi: bool,
     pub ui_auto_set_live_update: bool,
 
@@ -83,5 +111,13 @@ impl AppEnv {
     #[allow(dead_code)]
     pub fn from_template() -> Result<AppEnv, Td3Error> {
         parse_env(DEFAULT_TEMPLATE, None)
+    }
+
+    /// Build from explicit config text, so a test can vary one key
+    /// without writing a file. Production always loads the file or the
+    /// bundled template.
+    #[cfg(test)]
+    pub(crate) fn from_str(content: &str) -> Result<AppEnv, Td3Error> {
+        parse_env(content, None)
     }
 }

@@ -1,7 +1,8 @@
 //! Per-step Filter Cutoff lane for device-sequenced (LIVE) playback.
 //!
 //! While the clock thread drives the device, the device sequencer steps
-//! its pattern on every sixth MIDI Clock pulse (eighth in triplet mode).
+//! its pattern on a fixed number of MIDI Clock pulses given by the
+//! [`ClockProfile`] (TD-3: six straight, eight triplet; Donner B1: six).
 //! The lane mirrors the timing of the pattern the device is playing and
 //! emits Control Change 74 on the pulse that starts each step, just
 //! before that pulse's clock byte, so the filter is in position when
@@ -10,10 +11,15 @@
 //! The browser owns which pattern plays and hands the thread a
 //! [`LaneRequest`] through the shared [`LaneInbox`]: applied at once for
 //! the pattern already playing, or at the next cycle boundary for a
-//! pattern the timeline has pre-loaded into the scratch slot.
+//! pattern the timeline has pre-loaded into the scratch slot. The lane
+//! also carries the wire clock ratio of its profile: a request whose ratio
+//! differs from the playing lane always waits for the cycle boundary,
+//! because the device adopts the new pattern content at its wrap and the
+//! clock must change speed at the same instant.
 
 use std::sync::{Arc, Mutex};
 
+use super::profile::{ClockProfile, ClockRatio};
 use crate::step::Step;
 use crate::web::midi_channel::channel_status;
 
@@ -27,18 +33,20 @@ pub const FILTER_CUTOFF_CC: u8 = 74;
 pub struct CutoffLane {
     pub values: Option<[u8; Step::COUNT]>,
     pub active_steps: u8,
-    pub triplet: bool,
+    /// Device family and straight/triplet geometry of the pattern.
+    pub profile: ClockProfile,
     pub channel: u8,
 }
 
 impl CutoffLane {
-    /// MIDI Clock pulses per sequencer step: 6 straight, 8 triplet.
+    /// MIDI Clock pulses per sequencer step for this pattern's profile.
     pub fn pulses_per_step(&self) -> u64 {
-        if self.triplet {
-            8
-        } else {
-            6
-        }
+        self.profile.pulses_per_step()
+    }
+
+    /// Wire clock ratio for this pattern's profile.
+    pub fn ratio(&self) -> ClockRatio {
+        self.profile.ratio()
     }
 
     /// Pulses in one pass over the active steps.
@@ -80,14 +88,24 @@ impl LaneTracker {
     /// Accept a request. Immediate requests replace the current lane and
     /// keep the cycle phase; boundary requests wait for the next cycle
     /// start. With no current lane a boundary request has no cycle to
-    /// wait for and applies at once.
+    /// wait for and applies at once. A request that changes the wire
+    /// clock ratio waits for the boundary even when marked immediate.
     pub fn accept(&mut self, request: LaneRequest) {
-        if request.at_cycle_boundary && self.current.is_some() {
+        let ratio_changes = match (self.current, request.lane) {
+            (Some(current), Some(next)) => current.ratio() != next.ratio(),
+            _ => false,
+        };
+        if (request.at_cycle_boundary || ratio_changes) && self.current.is_some() {
             self.queued = Some(request.lane);
         } else {
             self.current = request.lane;
             self.queued = None;
         }
+    }
+
+    /// Wire clock ratio of the lane in force, `None` without a lane.
+    pub fn current_ratio(&self) -> Option<ClockRatio> {
+        self.current.map(|lane| lane.ratio())
     }
 
     /// Drain the inbox without blocking: a handler holding the lock for a

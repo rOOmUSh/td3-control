@@ -147,3 +147,70 @@ function sameAddress(a, b) {
 function makeSlot(group, pattern, side) {
     return { group, pattern, side, label: `G${group}P${pattern}${side}` };
 }
+
+// ---------------------------------------------------------------------------
+// Donner B1: 128 slots addressed by one number
+// ---------------------------------------------------------------------------
+
+/** Physical slots on a Donner B1. */
+export const B1_SLOT_COUNT_TOTAL = 128;
+/** B1 slots available to a push once the scratch slot is excluded. */
+export const B1_SLOT_COUNT_AFTER_SCRATCH = 127;
+/** Slots a LOAD ALL reads on a B1: the UI holds at most 64 patterns. */
+export const B1_LOAD_ALL_COUNT = 64;
+
+function makeB1Slot(slot) {
+    return { family: 'b1', b1Slot: slot, label: `B1-${String(slot).padStart(3, '0')}` };
+}
+
+/**
+ * The first `count` B1 slots, 1..count, in device order. LOAD ALL uses
+ * the first 64 because the pattern list cannot hold 128.
+ */
+export function b1OrderedSlots(count = B1_LOAD_ALL_COUNT) {
+    const n = Math.max(0, Math.min(B1_SLOT_COUNT_TOTAL, count));
+    const out = [];
+    for (let slot = 1; slot <= n; slot++) out.push(makeB1Slot(slot));
+    return out;
+}
+
+/**
+ * B1 slots for a push: all 128 rotated so `startSlot` comes first, with the
+ * scratch slot removed. `scratchSlot` and `startSlot` are slot numbers.
+ */
+export function b1SlotsExcludingScratch(scratchSlot, startSlot) {
+    const start = Number.isInteger(startSlot) && startSlot >= 1 && startSlot <= B1_SLOT_COUNT_TOTAL
+        ? startSlot
+        : 1;
+    const out = [];
+    for (let i = 0; i < B1_SLOT_COUNT_TOTAL; i++) {
+        const slot = ((start - 1 + i) % B1_SLOT_COUNT_TOTAL) + 1;
+        if (slot === scratchSlot) continue;
+        out.push(makeB1Slot(slot));
+    }
+    return out;
+}
+
+/**
+ * B1 slot for UI pattern index `idx` (0-based): the `idx`-th entry of
+ * `b1SlotsExcludingScratch`. Null for an index past the last slot.
+ */
+export function b1SlotFor(idx, scratchSlot, startSlot) {
+    if (!Number.isInteger(idx) || idx < 0) return null;
+    const list = b1SlotsExcludingScratch(scratchSlot, startSlot);
+    return idx < list.length ? list[idx] : null;
+}
+
+/**
+ * Device slot for UI pattern index `idx` on either family. `scratch` is
+ * the scratch target (TD-3 tuple or `{family:'b1', b1Slot}`); `startSlot`
+ * is the sidebar selection for the same family.
+ */
+export function slotForFamily(family, idx, scratch, mode, startSlot) {
+    if (family === 'b1') {
+        const scratchNum = scratch && scratch.family === 'b1' ? scratch.b1Slot : null;
+        const startNum = startSlot && Number.isInteger(startSlot.b1Slot) ? startSlot.b1Slot : null;
+        return b1SlotFor(idx, scratchNum, startNum);
+    }
+    return slotFor(idx, scratch, mode, startSlot);
+}

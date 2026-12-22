@@ -47,8 +47,8 @@ await test('startPlayback preloads first pattern before transportStart', async (
     let status = '';
 
     const api = {
-        savePattern: async (g, p, s, data) => {
-            calls.push(`save:${data.name}:${g}${p}${s}`);
+        savePatternAt: async (target, data) => {
+            calls.push(`save:${data.name}:${target.group}${target.pattern}${target.side}`);
         },
         transportStart: async (bpm) => {
             calls.push(`start:${bpm}`);
@@ -86,7 +86,7 @@ await test('startPlayback honors a non-default first timeline entry', async () =
 
     await startPlayback({
         api: {
-            savePattern: async (_g, _p, _s, data) => { calls.push(`save:${data.name}`); },
+            savePatternAt: async (_target, data) => { calls.push(`save:${data.name}`); },
             transportStart: async () => { calls.push('start'); },
         },
         timeline: [3, 3, 1, 1],
@@ -115,7 +115,7 @@ await test('startPlayback uses host audition when live update is off', async () 
                     `audition:${data.name}:${bpm}:${looping}:${targetEpochMicros}:${gatePercent}`,
                 );
             },
-            savePattern: async () => { calls.push('save'); },
+            savePatternAt: async () => { calls.push('save'); },
             transportStart: async () => { calls.push('start'); },
         },
         timeline: [2, 1, 1, 1],

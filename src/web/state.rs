@@ -12,10 +12,12 @@ use super::clock::{AuditionRunner, ClockRunner};
 use super::control_queue::ControlQueue;
 use super::remote_sync::RemoteSyncQueue;
 use super::scan_jobs::ScanJobRegistry;
+use crate::device_protocol::{DeviceFamily, DeviceTarget};
 use crate::formats::mid::MidiExportOptions;
 use crate::formats::mid_import::MidiImportOptions;
 use crate::library::LibraryStore;
-use crate::td3_protocol::SyncSource;
+use crate::midi_session::{B1SessionState, DeviceClockSource};
+use crate::web::device_capabilities::DeviceCapabilities;
 
 /// Live progress for the currently-running (or last-completed) folder scan.
 /// A single scan runs at a time from the Bank UI, so one shared instance is
@@ -70,10 +72,40 @@ pub struct MidiSession {
     pub rx: std::sync::mpsc::Receiver<Vec<u8>>,
     /// Kept alive to hold the input connection open.
     pub _in_conn: midir::MidiInputConnection<()>,
+    /// Hardware family that answered the probe.
+    pub family: DeviceFamily,
     pub product_name: String,
     pub firmware_version: String,
-    /// Last known TD-3 sequencer clock source.
-    pub sync_source: SyncSource,
+    /// Last known sequencer clock source of the device.
+    pub clock_source: DeviceClockSource,
+    /// What this device accepts; checked before any family-specific send.
+    pub capabilities: DeviceCapabilities,
+    /// Donner B1 probe state, `None` for a TD-3 session.
+    pub b1: Option<B1SessionState>,
+}
+
+impl MidiSession {
+    /// Wrap freshly opened connections and probe results into a session.
+    pub fn from_established(
+        generation: u64,
+        established: crate::midi_session::EstablishedMidiSession,
+    ) -> Self {
+        let info = established.info;
+        let capabilities =
+            crate::web::device_capabilities::capabilities_for(info.family, &info.firmware_version);
+        Self {
+            generation,
+            out_conn: Some(established.out_conn),
+            rx: established.rx,
+            _in_conn: established.in_conn,
+            family: info.family,
+            product_name: info.product_name,
+            firmware_version: info.firmware_version,
+            clock_source: info.clock_source,
+            capabilities,
+            b1: info.b1,
+        }
+    }
 }
 
 /// Transport clock state. The actual tick-emitting work runs in a
@@ -96,6 +128,8 @@ pub struct ClockState {
     pub playing: bool,
     /// Handle to the clock thread. Dropping this stops the thread.
     pub runner: Option<ClockRunner>,
+    /// Device clock geometry the runner was spawned with.
+    pub profile: super::clock::ClockProfile,
 }
 
 /// Host-audition owner paired with the MIDI session that donated its output
@@ -150,6 +184,20 @@ pub struct MidiState {
 }
 
 impl MidiState {
+    /// Scratch target for the configured device family.
+    pub fn scratch_target(&self) -> DeviceTarget {
+        match self.runtime.device_family {
+            DeviceFamily::Td3 => DeviceTarget::Td3(crate::config::PatternAddress {
+                patgroup: self.scratch.patgroup,
+                slot: self.scratch.slot,
+                side: self.scratch.side,
+            }),
+            DeviceFamily::DonnerB1 => DeviceTarget::DonnerB1 {
+                block: self.runtime.b1_scratch_block,
+            },
+        }
+    }
+
     pub fn next_session_generation(&self) -> u64 {
         self.session_generation
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
@@ -256,6 +304,10 @@ impl FromRef<Arc<AppState>> for ScanState {
 /// MIDI runtime config captured at server start from resolved runtime config.
 #[derive(Clone)]
 pub struct MidiRuntimeConfig {
+    /// Hardware family the configured ports belong to.
+    pub device_family: DeviceFamily,
+    /// Donner B1 scratch block, zero-based, used when `device_family` is B1.
+    pub b1_scratch_block: u8,
     pub input_port_name: String,
     pub output_port_name: String,
     pub strict_name_match: bool,
@@ -360,6 +412,8 @@ impl AppState {
             },
             MidiConfigBundle {
                 runtime: MidiRuntimeConfig {
+                    device_family: DeviceFamily::Td3,
+                    b1_scratch_block: 127,
                     input_port_name: "TD-3".into(),
                     output_port_name: "TD-3".into(),
                     strict_name_match: false,

@@ -126,8 +126,14 @@ async fn full_returns_sections_fields_and_values() {
     assert!(sections.iter().any(|section| {
         section["id"] == "pattern_export" && section["title"] == "PATTERN EXPORT"
     }));
-    // 35 editable keys = all template keys
-    assert_eq!(fields.len(), 35, "fields: {}", fields.len());
+    // 41 editable keys = all template keys
+    assert_eq!(fields.len(), 41, "fields: {}", fields.len());
+    assert!(
+        fields.iter().any(|field| {
+            field["key"] == "CLOCK_TRIM_PPM" && field["section_id"] == "midi_device"
+        }),
+        "the clock trim must be editable by hand as well as measurable: {fields:#?}"
+    );
     assert!(
         fields.iter().any(|field| {
             field["key"] == "MIDI_DEVICE_CHANNEL" && field["section_id"] == "midi_device"

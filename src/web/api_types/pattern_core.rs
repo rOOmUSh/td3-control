@@ -11,11 +11,19 @@ use crate::step;
 // Pattern
 // ---------------------------------------------------------------------------
 
+/// Pattern address for a load. A TD-3 session needs `patgroup`, `pattern`,
+/// and `side`; a Donner B1 session needs `b1_slot` (1..=128). The fields
+/// of the other family are rejected when present.
 #[derive(Deserialize)]
 pub struct PatternRequest {
-    pub patgroup: u8,
-    pub pattern: u8,
-    pub side: String,
+    #[serde(default)]
+    pub patgroup: Option<u8>,
+    #[serde(default)]
+    pub pattern: Option<u8>,
+    #[serde(default)]
+    pub side: Option<String>,
+    #[serde(default)]
+    pub b1_slot: Option<u16>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -308,11 +316,17 @@ pub struct PatternLoadResponse {
     pub pattern: WebPattern,
 }
 
+/// Pattern address for a save; address rules as in `PatternRequest`.
 #[derive(Deserialize)]
 pub struct PatternSaveRequest {
-    pub patgroup: u8,
-    pub pattern: u8,
-    pub side: String,
+    #[serde(default)]
+    pub patgroup: Option<u8>,
+    #[serde(default)]
+    pub pattern: Option<u8>,
+    #[serde(default)]
+    pub side: Option<String>,
+    #[serde(default)]
+    pub b1_slot: Option<u16>,
     pub data: WebPattern,
 }
 

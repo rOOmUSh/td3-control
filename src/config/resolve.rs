@@ -4,6 +4,7 @@ use std::time::Duration;
 use clap::{CommandFactory, Parser};
 
 use crate::app_env::AppEnv;
+use crate::device_protocol::{DeviceFamily, DeviceTarget};
 use crate::error::Td3Error;
 use crate::formats::Format;
 
@@ -21,8 +22,13 @@ impl PatternSlotArgs {
 }
 
 impl MidiDeviceArgs {
-    fn resolve(&self, env: &AppEnv) -> MidiRuntime {
-        MidiRuntime {
+    fn resolve(&self, env: &AppEnv) -> Result<MidiRuntime, Td3Error> {
+        let device_family = match &self.device_family {
+            Some(raw) => DeviceFamily::parse(raw).map_err(|e| Td3Error::CliError(e.to_string()))?,
+            None => env.midi_device_family,
+        };
+        Ok(MidiRuntime {
+            device_family,
             input_port_name: self
                 .midi_in
                 .clone()
@@ -35,7 +41,7 @@ impl MidiDeviceArgs {
             strict_name_match: self.strict_device_name || env.midi_strict_name_match,
             retry_count: self.retries.unwrap_or(env.midi_retries),
             device_channel: env.midi_device_channel,
-        }
+        })
     }
 }
 
@@ -111,7 +117,7 @@ fn resolve_export_config(args: ExportArgs, env: &AppEnv) -> Result<Config, Td3Er
         None => Vec::new(),
     };
     let mut config = Config::new(Mode::Export, env);
-    config.midi = args.device.midi.resolve(env);
+    config.midi = args.device.midi.resolve(env)?;
     config.target = Some(args.device.target.resolve()?);
     config.files.output_path = args.output;
     config.render = args.render.resolve(env, requested_formats);
@@ -120,7 +126,7 @@ fn resolve_export_config(args: ExportArgs, env: &AppEnv) -> Result<Config, Td3Er
 
 fn resolve_import_config(args: ImportArgs, env: &AppEnv) -> Result<Config, Td3Error> {
     let mut config = Config::new(Mode::Import, env);
-    config.midi = args.device.midi.resolve(env);
+    config.midi = args.device.midi.resolve(env)?;
     config.target = Some(args.device.target.resolve()?);
     config.files.input_path = Some(args.input);
     Ok(config)
@@ -150,14 +156,14 @@ fn resolve_pack_bank_config(args: PackBankArgs, env: &AppEnv) -> Config {
     config
 }
 
-fn resolve_import_bank_config(args: ImportBankArgs, env: &AppEnv) -> Config {
+fn resolve_import_bank_config(args: ImportBankArgs, env: &AppEnv) -> Result<Config, Td3Error> {
     let mut config = Config::new(Mode::ImportBank, env);
-    config.midi = args.midi.resolve(env);
+    config.midi = args.midi.resolve(env)?;
     config.files.input_path = Some(args.input);
     config.bank.partial = args.partial;
     config.bank.include_silent = args.include_silent;
     config.bank.backup_dir = resolve_backup_dir(&args.backup_dir, env);
-    config
+    Ok(config)
 }
 
 fn resolve_control_config(args: ControlArgs, env: &AppEnv) -> Result<Config, Td3Error> {
@@ -167,10 +173,13 @@ fn resolve_control_config(args: ControlArgs, env: &AppEnv) -> Result<Config, Td3
         .unwrap_or_else(|| env.ui_scratch_pattern.clone());
 
     let mut config = Config::new(Mode::Control, env);
-    config.midi = args.midi.resolve(env);
+    config.midi = args.midi.resolve(env)?;
     config.control.bind_address = args.bind.unwrap_or_else(|| env.web_bind.clone());
     config.control.listen_port = args.port.unwrap_or(env.web_port);
     config.control.scratch_slot = Some(parse_pattern_address(&scratch_raw)?);
+    let b1_slot = args.b1_scratch_slot.unwrap_or(env.ui_b1_scratch_slot);
+    DeviceTarget::b1_slot(u32::from(b1_slot)).map_err(|e| Td3Error::CliError(e.to_string()))?;
+    config.control.b1_scratch_slot = b1_slot;
     config.control.backup_dir = resolve_backup_dir(&args.backup_dir, env);
     Ok(config)
 }
@@ -190,7 +199,7 @@ pub fn load_config(env: &AppEnv) -> Result<Config, Td3Error> {
         Some(Command::Convert(args)) => resolve_convert_config(args, env),
         Some(Command::ExtractBank(args)) => Ok(resolve_extract_bank_config(args, env)),
         Some(Command::PackBank(args)) => Ok(resolve_pack_bank_config(args, env)),
-        Some(Command::ImportBank(args)) => Ok(resolve_import_bank_config(args, env)),
+        Some(Command::ImportBank(args)) => resolve_import_bank_config(args, env),
         Some(Command::Import(args)) => resolve_import_config(args, env),
     }
 }

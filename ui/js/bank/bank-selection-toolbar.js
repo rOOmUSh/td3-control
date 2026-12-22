@@ -11,6 +11,7 @@ import { bankButton } from './bank-buttons.js';
 import { confirmModal } from './bank-modal.js';
 import { toast } from './bank-toast.js';
 import { TD3_CHECKBOX } from '../shared/button-classes.js';
+import { deviceName } from '../shared/device-name.js';
 
 const ITEM_VIEWS = new Set(['all', 'favorites', 'needs-review']);
 
@@ -122,7 +123,7 @@ async function deleteItems(ids, { onReload } = {}) {
         title: 'Delete bank items',
         message:
             `Delete ${ids.length} bank item${ids.length === 1 ? '' : 's'}?\n\n` +
-            'This removes item records and tag links. Source files and the TD-3 device are not touched.',
+            `This removes item records and tag links. Source files and the ${deviceName()} device are not touched.`,
         okLabel: 'Delete',
         cancelLabel: 'Cancel',
         danger: true,
@@ -141,7 +142,7 @@ async function deleteSnapshots(ids, { onReload } = {}) {
         title: 'Delete snapshots',
         message:
             `Delete ${ids.length} snapshot${ids.length === 1 ? '' : 's'}?\n\n` +
-            'This removes snapshot records and slot mappings. Source files and the TD-3 device are not touched.',
+            `This removes snapshot records and slot mappings. Source files and the ${deviceName()} device are not touched.`,
         okLabel: 'Delete',
         cancelLabel: 'Cancel',
         danger: true,

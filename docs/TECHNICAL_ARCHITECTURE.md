@@ -123,6 +123,14 @@ The route groups currently cover:
 
 If external API stability becomes a release goal, add a dedicated `API.md` with versioning and compatibility rules before encouraging external clients to depend on these routes.
 
+## Device Families
+
+`src/device_protocol` names the hardware family behind a session (`DeviceFamily::Td3` or `DeviceFamily::DonnerB1`) and the typed pattern target (`DeviceTarget::Td3` with the group, pattern and side tuple, or `DeviceTarget::DonnerB1 { block }` for bank 0, block 0 to 127). The family comes from `MIDI_DEVICE_FAMILY` or the CLI, never from a port name or a firmware string.
+
+The TD-3 protocol stays in `src/td3_protocol` and `src/midi_io`. The Donner B1 protocol lives in `src/donner_protocol` (frame validation, message builders and parsers, a B1-filtering exchange, read-only probe, verified write with acknowledgement and addressed readback) and `src/donner_pattern` (the 63-byte body codec and the conversion between the shared `Pattern` and a B1 memory image). `src/donner_backup.rs` writes the native 128-slot backup.
+
+`midi_session::establish_midi_session` probes by family and every session records its family, clock source and `DeviceCapabilities`. Handlers resolve request addresses with `resolve_target`, which accepts the TD-3 tuple for a TD-3 session and `b1_slot` for a B1 session and rejects the other family's fields before any MIDI traffic. Two B1 settings are written by the app, both through typed setters with acknowledgement and settings readback, and both restored on disconnect to the value read at connect time: Clock Source is set to USB before LIVE playback, and Multi Trigger is set to `Off Slide` before host audition, the only mode in which an overlapping Note On glides to the new pitch (measured on firmware 1.1.2: `On` retriggers and jumps, `Off Legato` jumps without retrigger). Playback geometry is a `ClockProfile`: pulses per cell (6 for a straight TD-3 cell and every B1 cell, 8 for a TD-3 triplet cell) and the wire clock ratio, three quarters for a B1 triplet pattern, applied to pulse deadlines only while every reported tempo stays the logical BPM. The ratio in force follows the LIVE step lane: a lane whose profile has another ratio is held until the current lane's cycle boundary, the pulse where the B1 adopts the pattern written to its scratch slot. That boundary pulse fires on the old schedule; the clock thread re-anchors on it and the next interval uses the new ratio, exactly as a tempo change does. Backend-started LIVE playback seeds a timing-only lane so the first change also waits for the boundary.
+
 ## MIDI And Transport Model
 
 The device model is more subtle than "open a port and send bytes".

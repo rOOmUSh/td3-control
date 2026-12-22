@@ -13,6 +13,12 @@ import {
     parseSlotLabel,
     SLOT_COUNT_TOTAL,
     SLOT_COUNT_AFTER_SCRATCH,
+    b1OrderedSlots,
+    b1SlotFor,
+    b1SlotsExcludingScratch,
+    slotForFamily,
+    B1_LOAD_ALL_COUNT,
+    B1_SLOT_COUNT_TOTAL,
 } from './slot-targets.js';
 
 let passed = 0;
@@ -307,6 +313,39 @@ test('N=63 push (PUSH TO TD-3 at cap): every non-scratch slot appears exactly on
             assert(seen.size === 63, `[${mode}/${target}] expected 63 unique, got ${seen.size}`);
         }
     }
+});
+
+// --- Donner B1 ----------------------------------------------------------
+
+test('b1OrderedSlots lists the first 64 slots in device order', () => {
+    const list = b1OrderedSlots();
+    assert(list.length === B1_LOAD_ALL_COUNT && B1_LOAD_ALL_COUNT === 64, 'default count 64');
+    assert(list[0].b1Slot === 1 && list[0].label === 'B1-001', 'first');
+    assert(list[63].b1Slot === 64 && list[63].label === 'B1-064', 'last');
+    assert(list.every((s) => s.family === 'b1'), 'family tag');
+    assert(b1OrderedSlots(200).length === B1_SLOT_COUNT_TOTAL, 'clamped to 128');
+});
+
+test('b1SlotsExcludingScratch rotates to the start slot and drops the scratch', () => {
+    const list = b1SlotsExcludingScratch(128, 1);
+    assert(list.length === 127, `127 targets, got ${list.length}`);
+    assert(list[0].b1Slot === 1 && list[126].b1Slot === 127, 'walk 1..127');
+    assert(!list.some((s) => s.b1Slot === 128), 'scratch removed');
+    const rotated = b1SlotsExcludingScratch(5, 100);
+    assert(rotated[0].b1Slot === 100 && rotated[28].b1Slot === 128 && rotated[29].b1Slot === 1, 'wrap at 128');
+    assert(!rotated.some((s) => s.b1Slot === 5), 'scratch removed after wrap');
+    assert(b1SlotsExcludingScratch(null, 999).length === 128, 'no scratch, bad start falls back to 1');
+});
+
+test('b1SlotFor and slotForFamily map indexes per family', () => {
+    assert(b1SlotFor(0, 128, 1).b1Slot === 1, 'idx 0');
+    assert(b1SlotFor(126, 128, 1).b1Slot === 127, 'idx 126');
+    assert(b1SlotFor(127, 128, 1) === null, 'past the end');
+    assert(b1SlotFor(-1, 128, 1) === null && b1SlotFor(1.5, 128, 1) === null, 'bad idx');
+    const viaFamily = slotForFamily('b1', 3, { family: 'b1', b1Slot: 2 }, 'SERIAL', { b1Slot: 1 });
+    assert(viaFamily.b1Slot === 5, `b1 family skips scratch: ${viaFamily.b1Slot}`);
+    const td3 = slotForFamily('td3', 0, parseSlotLabel('G1P1A'), 'SERIAL');
+    assert(td3.label === 'G1P2A', `td3 family unchanged: ${td3.label}`);
 });
 
 // --- Summary ---------------------------------------------------------------

@@ -1,6 +1,7 @@
 use super::*;
 
 mod audition;
+mod b1_transfer;
 mod bank_parse;
 mod conversion;
 mod export;

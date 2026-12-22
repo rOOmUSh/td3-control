@@ -220,6 +220,21 @@ fn scratch_pattern_rejects_garbage() {
 // ── FieldKind spot checks - guard against accidental range edits ─────
 
 #[test]
+fn clock_trim_kind_range() {
+    // Decimal on purpose: whole parts per million are too coarse to hold
+    // a measurement, so demoting this to Integer would silently discard
+    // most of one.
+    let meta = find("CLOCK_TRIM_PPM").unwrap();
+    match &meta.kind {
+        FieldKind::Decimal { min, max } => {
+            assert_eq!(*min, -1_000);
+            assert_eq!(*max, 1_000);
+        }
+        _ => panic!("CLOCK_TRIM_PPM must be Decimal"),
+    }
+}
+
+#[test]
 fn web_port_kind_range() {
     let meta = find("WEB_PORT").unwrap();
     match &meta.kind {

@@ -10,6 +10,7 @@ import * as deviceBackup from './device-backup.js';
 import * as syncSource from './sync-source.js';
 import { applyState } from './shared/class-state.js';
 import { deviceLabelWithFirmware } from './shared/device-label.js';
+import { noteDeviceStatus } from './shared/device-name.js';
 
 // HTML partials/transport-bar.html owns the structural classes on
 // #btn-midi, its icon, and #midi-label. This module only swaps the
@@ -32,6 +33,8 @@ const MIDI_FG_STATES = {
 const btnMidi = document.getElementById('btn-midi');
 const midiLabel = document.getElementById('midi-label');
 const firmwareLabel = document.getElementById('firmware-label');
+const appTitle = document.getElementById('app-title');
+const APP_TITLE = 'TD3-CONTROL';
 
 let state = null;
 let pollTimer = null;
@@ -72,7 +75,7 @@ async function autoConnect() {
             state.setConnected(true);
             updateUI(res);
             // Ensure backup exists (skips if already stored)
-            deviceBackup.ensureBackup(res.firmware || 'unknown');
+            deviceBackup.ensureBackup(res.firmware || 'unknown', res.device_family);
             fireModeSend();
             return;
         }
@@ -85,9 +88,13 @@ async function autoConnect() {
             connected: true,
             sync_source: 'usb',
             device_controls: conn.device_controls,
+            device_family: conn.device_family,
+            capabilities: conn.capabilities,
+            product_name: conn.product_name,
+            firmware: conn.firmware,
         });
-        setStatus(`Connected: ${deviceLabelWithFirmware(conn.product_name, conn.firmware)}`);
-        deviceBackup.ensureBackup(conn.firmware);
+        setStatus(`Connected: ${deviceLabelWithFirmware(conn.product_name, conn.firmware, conn.device_family)}`);
+        deviceBackup.ensureBackup(conn.firmware, conn.device_family);
         fireModeSend();
     } catch (_) {
         // Auto-connect failed (no device plugged in, server down, etc.) - silent
@@ -118,9 +125,13 @@ async function toggleConnection() {
                 connected: true,
                 sync_source: 'usb',
                 device_controls: res.device_controls,
+                device_family: res.device_family,
+                capabilities: res.capabilities,
+                product_name: res.product_name,
+                firmware: res.firmware,
             });
-            setStatus(`Connected: ${deviceLabelWithFirmware(res.product_name, res.firmware)}`);
-            deviceBackup.ensureBackup(res.firmware);
+            setStatus(`Connected: ${deviceLabelWithFirmware(res.product_name, res.firmware, res.device_family)}`);
+            deviceBackup.ensureBackup(res.firmware, res.device_family);
             fireModeSend();
         }
     } catch (err) {
@@ -152,9 +163,29 @@ function applyDeviceControls(res) {
     state.setDeviceControlsSupported(supported);
 }
 
+// The device family travels with every status and connect reply. A state
+// module without the setter is skipped.
+function applyDeviceFamily(res) {
+    if (typeof state.setDeviceFamily !== 'function') return;
+    const family = res && typeof res.device_family === 'string' ? res.device_family : null;
+    if (family) state.setDeviceFamily(family);
+}
+
+// The top bar shows the program name and the version the server reports.
+function applyAppVersion(res) {
+    if (!appTitle) return;
+    const version = res && typeof res.app_version === 'string' ? res.app_version : null;
+    appTitle.textContent = version ? `${APP_TITLE} v${version}` : APP_TITLE;
+}
+
 function updateUI(statusRes) {
     const connected = state.isConnected();
     applyDeviceControls(connected ? statusRes : null);
+    // The device name is recorded before the family reaches the state
+    // module, whose change notification repaints titles that use the name.
+    noteDeviceStatus(statusRes ? { ...statusRes, connected } : { connected });
+    applyDeviceFamily(statusRes);
+    applyAppVersion(statusRes);
     const source = statusRes && typeof statusRes.sync_source === 'string' ? statusRes.sync_source : null;
 
     let key;
@@ -175,13 +206,17 @@ function updateUI(statusRes) {
         icon.textContent = 'sync';
         midiLabel.textContent = 'CONNECTED';
         if (statusRes && statusRes.product_name) {
-            firmwareLabel.textContent = deviceLabelWithFirmware(statusRes.product_name, statusRes.firmware);
+            firmwareLabel.textContent = deviceLabelWithFirmware(
+                statusRes.product_name, statusRes.firmware, statusRes.device_family,
+            );
         }
     } else {
         icon.textContent = key === 'yellow' ? 'sync' : 'sync_problem';
         midiLabel.textContent = 'DISCONNECTED';
         if (key === 'yellow' && statusRes && statusRes.product_name) {
-            firmwareLabel.textContent = deviceLabelWithFirmware(statusRes.product_name, statusRes.firmware);
+            firmwareLabel.textContent = deviceLabelWithFirmware(
+                statusRes.product_name, statusRes.firmware, statusRes.device_family,
+            );
         } else {
             firmwareLabel.textContent = '';
         }

@@ -28,6 +28,7 @@ import {
     setBackgroundTimeout,
 } from '../shared/background-timer.js';
 import { morphRequestPercent } from '../shared/triplet-morph-timing.js';
+import { deviceName } from '../shared/device-name.js';
 
 let setStatus = () => {};
 let scratchSlot = null;
@@ -598,16 +599,15 @@ export async function toggle(idx) {
         return;
     }
     try {
-        await api.savePattern(
-            scratchSlot.group, scratchSlot.pattern, scratchSlot.side, pattern,
+        await api.savePatternAt(scratchSlot, pattern,
         );
-        const startSync = await api.transportStart(state.getBpm());
+        const startSync = await api.transportStart(state.getBpm(), null, !!pattern.triplet);
         activeIdx = idx;
         activeMode = 'device';
         notify();
         startBeatTimer(idx, startSync);
         const label = scratchSlot.label || `G${scratchSlot.group}P${scratchSlot.pattern}${scratchSlot.side}`;
-        setStatus(`TD-3 preview: P${idx + 1} → ${label}`);
+        setStatus(`${deviceName()} preview: P${idx + 1} → ${label}`);
     } catch (err) {
         setStatus('Preview error: ' + err.message);
     }

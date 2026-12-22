@@ -20,6 +20,11 @@ pub struct BpmRequest {
     pub centibpm: Option<u32>,
     #[serde(default, alias = "targetEpochMicros")]
     pub target_epoch_micros: Option<u64>,
+    /// Whether the pattern in the scratch slot is a triplet pattern.
+    /// Selects the device clock geometry for families whose wire clock
+    /// depends on it (Donner B1). Absent means straight.
+    #[serde(default)]
+    pub triplet: Option<bool>,
 }
 
 impl BpmRequest {

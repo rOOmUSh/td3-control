@@ -440,7 +440,7 @@ fn import_rejects_nonexistent_file() {
     }
 }
 
-// ── P8.5: App-layer failure integration tests ──────────────────────
+// ── App-layer failure integration tests ──────────────────────
 
 #[test]
 fn import_mid_missing_file_fails_with_io_error() {

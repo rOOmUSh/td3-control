@@ -4,7 +4,8 @@ use crate::error::Td3Error;
 use crate::step::{Accent, Slide, Time};
 use crate::triplet_morph::{MorphAmount, MorphEventId, MorphEventRole};
 use crate::web::clock::{
-    prepare_morph_schedule, prepare_schedule_with_gate, ScheduledMidi,
+    accumulated_cycle_span_micros, prepare_morph_schedule, prepare_morph_schedule_with_trim_ppb,
+    prepare_schedule_with_gate, prepare_schedule_with_trim_ppb, ScheduledMidi,
     COLLISION_RETIREMENT_AMOUNT_PERCENT, DEFAULT_AUDITION_CHANNEL, GATE_COMPENSATION_PEAK_DEN,
     GATE_COMPENSATION_PEAK_NUM, GATE_COMPENSATION_PEAK_PERCENT,
 };
@@ -13,6 +14,7 @@ use super::fixtures::straight_sixteen;
 
 const CENTIBPM_120: u32 = 12_000;
 const CYCLE_120_US: u64 = 2_000_000;
+const TEST_TRIM_PPB: i32 = 50_710;
 
 fn amount(value: u32) -> MorphAmount {
     MorphAmount::new(value).expect("amount in range")
@@ -90,6 +92,90 @@ fn every_amount_keeps_a_two_second_cycle_at_120_bpm() {
             }
         }
     }
+}
+
+#[test]
+fn nonzero_trim_is_applied_once_to_every_morph_deadline() {
+    let pattern = straight_sixteen();
+    let ordinary = prepare_schedule_with_trim_ppb(
+        &pattern,
+        CENTIBPM_120,
+        DEFAULT_AUDITION_CHANNEL,
+        TEST_TRIM_PPB,
+    )
+    .expect("ordinary schedule");
+    let expected_cycle = crate::clock_trim::apply_ppb(CYCLE_120_US, TEST_TRIM_PPB);
+    assert_eq!(ordinary.cycle_period_us, expected_cycle);
+
+    for raw in 0..=100u32 {
+        let (nominal, _) = prepare_morph_schedule_with_trim_ppb(
+            &pattern,
+            CENTIBPM_120,
+            50,
+            amount(raw),
+            DEFAULT_AUDITION_CHANNEL,
+            0,
+        )
+        .expect("nominal morph schedule");
+        let (corrected, _) = prepare_morph_schedule_with_trim_ppb(
+            &pattern,
+            CENTIBPM_120,
+            50,
+            amount(raw),
+            DEFAULT_AUDITION_CHANNEL,
+            TEST_TRIM_PPB,
+        )
+        .expect("corrected morph schedule");
+
+        assert_eq!(
+            corrected.cycle_period_us, expected_cycle,
+            "cycle at amount {raw}"
+        );
+        assert_ne!(
+            corrected.cycle_period_us,
+            crate::clock_trim::apply_ppb(expected_cycle, TEST_TRIM_PPB),
+            "trim must not be applied twice at amount {raw}"
+        );
+        assert_eq!(corrected.events.len(), nominal.events.len(), "amount {raw}");
+        for (corrected_event, nominal_event) in corrected.events.iter().zip(&nominal.events) {
+            assert_eq!(corrected_event.bytes, nominal_event.bytes, "amount {raw}");
+            assert_eq!(
+                corrected_event.event_id, nominal_event.event_id,
+                "amount {raw}"
+            );
+            let expected = crate::clock_trim::apply_ppb(nominal_event.offset_us, TEST_TRIM_PPB);
+            // Intermediate schedules round exact positions before some
+            // gate interpolation. Scaling those rounded operands can
+            // differ by one microsecond from scaling the final nominal
+            // offset, while still applying trim exactly once.
+            assert!(
+                corrected_event.offset_us.abs_diff(expected) <= 1,
+                "event {:?} at amount {raw}: corrected {}, expected {expected}",
+                corrected_event.event_id,
+                corrected_event.offset_us
+            );
+        }
+    }
+}
+
+#[test]
+fn looping_carries_fractional_trim_instead_of_repeating_a_truncated_cycle() {
+    let mut pattern = straight_sixteen();
+    pattern.active_steps = 1;
+    let nominal = prepare_schedule_with_trim_ppb(&pattern, 30_000, DEFAULT_AUDITION_CHANNEL, 0)
+        .expect("nominal short schedule");
+    let corrected =
+        prepare_schedule_with_trim_ppb(&pattern, 30_000, DEFAULT_AUDITION_CHANNEL, TEST_TRIM_PPB)
+            .expect("corrected short schedule");
+    const CYCLES: usize = 100_000;
+
+    let accumulated = accumulated_cycle_span_micros(&corrected, CYCLES);
+    let nominal_total = nominal.cycle_period_us * CYCLES as u64;
+    let expected = u128::from(crate::clock_trim::apply_ppb(nominal_total, TEST_TRIM_PPB));
+    let repeated_truncation = u128::from(corrected.cycle_period_us) * CYCLES as u128;
+
+    assert_eq!(accumulated, expected);
+    assert_ne!(accumulated, repeated_truncation);
 }
 
 #[test]

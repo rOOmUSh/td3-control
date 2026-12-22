@@ -70,7 +70,7 @@ mod session;
 mod sync_source;
 mod transfer;
 
-pub use session::{establish_session, probe_device, with_retry, DeviceInfo, SessionInfo};
+pub use session::{establish_session, probe_device, with_retry, DeviceInfo};
 #[allow(unused_imports)]
 pub use sync_source::read_sync_source;
 pub use sync_source::{set_sync_source, SyncSource, SyncSourceFailurePolicy};

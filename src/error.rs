@@ -100,5 +100,11 @@ pub enum Td3Error {
     TripletMorph(#[from] crate::triplet_morph::MorphPlanError),
 
     #[error("{0}")]
+    Donner(#[from] crate::donner_protocol::DonnerError),
+
+    #[error("{0}")]
+    Target(#[from] crate::device_protocol::TargetError),
+
+    #[error("{0}")]
     Other(String),
 }

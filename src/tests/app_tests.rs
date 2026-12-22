@@ -16,6 +16,7 @@ fn base_config(mode: Mode) -> Config {
     Config {
         mode,
         midi: MidiRuntime {
+            device_family: crate::device_protocol::DeviceFamily::Td3,
             input_port_name: "TD-3".to_string(),
             output_port_name: "TD-3".to_string(),
             request_timeout: Duration::from_millis(1),
@@ -42,6 +43,7 @@ fn base_config(mode: Mode) -> Config {
             bind_address: "127.0.0.1".to_string(),
             listen_port: 3030,
             scratch_slot: None,
+            b1_scratch_slot: 128,
             backup_dir: None,
         },
     }

@@ -13,13 +13,12 @@ use axum::Json;
 
 use crate::error::Td3Error;
 use crate::formats;
-use crate::midi_session::{establish_td3_midi_session, Td3MidiSessionConfig};
+use crate::midi_session::{establish_midi_session, DeviceClockSource, MidiSessionConfig};
 use crate::td3_protocol;
 
 use super::api_types::*;
 use super::clock;
 use super::config_storage;
-use super::device_capabilities::supports_device_controls;
 use super::midi_channel::channel_status;
 use super::state::{
     AppState, AuditionState, ClockState, ConfigState, MidiSession, MidiState, PlaybackState,
@@ -90,7 +89,10 @@ pub(crate) fn json_payload<T>(
 }
 
 mod audition;
+mod b1_live;
 mod config;
+
+pub(crate) use b1_live::prepare_b1_live;
 mod connect;
 mod device_control;
 mod pattern;

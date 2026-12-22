@@ -17,9 +17,10 @@ use crate::triplet_morph::{
     MorphEventRole, TripletMorphPlan,
 };
 
-use super::morph_intermediate::build_intermediate_schedule;
+use super::morph_intermediate::{build_intermediate_schedule, IntermediateScheduleOptions};
 use super::schedule::{
-    audition_options, tick_offset_us, AuditionSchedule, ScheduledMidi, AUDITION_PPQN,
+    audition_options, tick_offset_us_with_trim, untrimmed_tick_offset_us, AuditionSchedule,
+    ScheduledMidi, AUDITION_PPQN,
 };
 
 /// Build the audition schedule for `pattern` at a morph `amount`.
@@ -37,13 +38,33 @@ pub(crate) fn prepare_morph_schedule(
     amount: MorphAmount,
     channel: u8,
 ) -> Result<(AuditionSchedule, TripletMorphPlan), Td3Error> {
-    prepare_morph_schedule_with_lanes(
+    prepare_morph_schedule_with_trim_ppb(
+        pattern,
+        centibpm,
+        gate_percent,
+        amount,
+        channel,
+        crate::clock_trim::trim_ppb(),
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn prepare_morph_schedule_with_trim_ppb(
+    pattern: &Pattern,
+    centibpm: u32,
+    gate_percent: u32,
+    amount: MorphAmount,
+    channel: u8,
+    trim_ppb: i32,
+) -> Result<(AuditionSchedule, TripletMorphPlan), Td3Error> {
+    prepare_morph_schedule_with_lanes_at_trim(
         pattern,
         centibpm,
         gate_percent,
         StepLanes::default(),
         amount,
         channel,
+        trim_ppb,
     )
 }
 
@@ -60,6 +81,26 @@ pub(crate) fn prepare_morph_schedule_with_lanes(
     amount: MorphAmount,
     channel: u8,
 ) -> Result<(AuditionSchedule, TripletMorphPlan), Td3Error> {
+    prepare_morph_schedule_with_lanes_at_trim(
+        pattern,
+        centibpm,
+        gate_percent,
+        lanes,
+        amount,
+        channel,
+        crate::clock_trim::trim_ppb(),
+    )
+}
+
+fn prepare_morph_schedule_with_lanes_at_trim(
+    pattern: &Pattern,
+    centibpm: u32,
+    gate_percent: u32,
+    lanes: StepLanes,
+    amount: MorphAmount,
+    channel: u8,
+    trim_ppb: i32,
+) -> Result<(AuditionSchedule, TripletMorphPlan), Td3Error> {
     let phrase = normalize_source(pattern)?;
     let plan = plan_triplet_morph(pattern)?;
 
@@ -75,6 +116,7 @@ pub(crate) fn prepare_morph_schedule_with_lanes(
             lanes,
             channel,
             &provenance,
+            trim_ppb,
         )?;
         return Ok((schedule, plan));
     }
@@ -93,6 +135,7 @@ pub(crate) fn prepare_morph_schedule_with_lanes(
             remap_lanes_to_cells(lanes, &provenance, gate_percent),
             channel,
             &provenance,
+            trim_ppb,
         )?;
         return Ok((schedule, plan));
     }
@@ -100,11 +143,14 @@ pub(crate) fn prepare_morph_schedule_with_lanes(
     let schedule = build_intermediate_schedule(
         &phrase,
         &plan,
-        centibpm,
-        gate_percent,
         lanes,
-        amount,
-        channel,
+        IntermediateScheduleOptions {
+            centibpm,
+            gate_percent,
+            amount,
+            channel,
+            trim_ppb,
+        },
     )?;
     Ok((schedule, plan))
 }
@@ -159,6 +205,7 @@ fn schedule_with_provenance_ids(
     lanes: StepLanes,
     channel: u8,
     provenance: &[Option<u8>; 16],
+    trim_ppb: i32,
 ) -> Result<AuditionSchedule, Td3Error> {
     let options = audition_options(centibpm, channel);
     let timeline = build_timeline_with_lanes(pattern, "audition", &options, gate_percent, lanes)?;
@@ -178,14 +225,16 @@ fn schedule_with_provenance_ids(
     let divisor: u32 = if pattern.triplet { 3 } else { 4 };
     let step_ticks = AUDITION_PPQN as u32 / divisor;
     let pattern_ticks = (pattern.active_steps as u32).max(1) * step_ticks;
-    let cycle_period_us = tick_offset_us(pattern_ticks, centibpm, AUDITION_PPQN);
+    let untrimmed_cycle_us = untrimmed_tick_offset_us(pattern_ticks, centibpm, AUDITION_PPQN);
+    let cycle_period_exact = crate::clock_trim::corrected_micros_ppb(untrimmed_cycle_us, trim_ppb);
+    let cycle_period_us = cycle_period_exact.micros();
 
     let mut sounding: BTreeMap<u8, u8> = BTreeMap::new();
     let mut scheduled: Vec<ScheduledMidi> = Vec::with_capacity(events.len());
     for (tick, order, bytes) in events {
         let event_id = event_identity(tick, order, &bytes, step_ticks, provenance, &mut sounding)?;
         scheduled.push(ScheduledMidi {
-            offset_us: tick_offset_us(tick, centibpm, AUDITION_PPQN),
+            offset_us: tick_offset_us_with_trim(tick, centibpm, AUDITION_PPQN, trim_ppb),
             bytes,
             event_id: Some(event_id),
         });
@@ -194,6 +243,7 @@ fn schedule_with_provenance_ids(
     Ok(AuditionSchedule {
         events: scheduled,
         cycle_period_us,
+        cycle_period_exact,
         channel,
     })
 }

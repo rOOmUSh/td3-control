@@ -92,5 +92,14 @@ test('deviceLabelWithFirmware formats the status line', () => {
     assert(deviceLabelWithFirmware(undefined, undefined) === '', 'nothing to show');
 });
 
+
+test('a non-TD-3 family keeps its reported name on any firmware', () => {
+    assert(deviceLabel('Donner B1', '1.1.2', 'b1') === 'Donner B1', 'b1 1.x');
+    assert(deviceLabel('Donner B1', '2.5.0', 'b1') === 'Donner B1', 'b1 2.x is not TD-3-MO');
+    assert(deviceLabelWithFirmware('Donner B1', '2.5.0', 'b1') === 'Donner B1 v2.5.0', 'b1 with firmware');
+    assert(deviceLabel('TD-3', '2.0.1', 'td3') === MO_LABEL, 'explicit td3 family keeps the MO rule');
+    assert(deviceLabel('TD-3', '2.0.1') === MO_LABEL, 'no family keeps the MO rule');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

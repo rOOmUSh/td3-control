@@ -141,6 +141,9 @@ pub async fn get_env_config_full(
                 crate::env_metadata::FieldKind::Integer { min, max } => {
                     ("integer", Some(*min), Some(*max), None)
                 }
+                crate::env_metadata::FieldKind::Decimal { min, max } => {
+                    ("decimal", Some(*min), Some(*max), None)
+                }
                 crate::env_metadata::FieldKind::Bool => ("bool", None, None, None),
                 crate::env_metadata::FieldKind::Enum { options } => (
                     "enum",

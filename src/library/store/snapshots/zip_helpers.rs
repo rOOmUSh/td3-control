@@ -30,7 +30,8 @@ pub(in crate::library::store::snapshots) fn read_bank_sqs_payloads(
 }
 
 /// Open `zip_path` and return the set of slot-folder names present in the
-/// archive, such as `"G1P1A"` or `"G4P8B"`.
+/// archive, such as `"G1P1A"` or `"G4P8B"`. An entry whose name cannot be
+/// decoded is not a slot folder and is skipped.
 pub(in crate::library::store::snapshots) fn read_slot_presence(
     zip_path: &Path,
 ) -> Result<BTreeSet<String>, Td3Error> {
@@ -40,8 +41,8 @@ pub(in crate::library::store::snapshots) fn read_slot_presence(
         .map_err(|e| Td3Error::Other(format!("read zip {}: {}", zip_path.display(), e)))?;
 
     let mut present: BTreeSet<String> = BTreeSet::new();
-    for name in archive.file_names() {
-        if let Some(slot) = slot_folder_from_zip_name(name) {
+    for name in archive.file_names().flatten() {
+        if let Some(slot) = slot_folder_from_zip_name(&name) {
             present.insert(slot);
         }
     }

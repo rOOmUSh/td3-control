@@ -6,6 +6,7 @@ use crate::formats::mid::{MidiExportOptions, MidiSlideMode};
 use crate::formats::Format;
 
 use super::address::ScratchPattern;
+use crate::device_protocol::DeviceFamily;
 
 pub const DEFAULT_DEVICE_NAME: &str = "TD-3";
 /// Product name reported by the TD-3-MO variant. The pattern protocol is
@@ -17,6 +18,9 @@ pub const ACCEPTED_DEVICE_NAMES: [&str; 2] = [DEFAULT_DEVICE_NAME, TD3_MO_DEVICE
 
 #[derive(Debug, Clone)]
 pub struct MidiRuntime {
+    /// Hardware family the ports belong to. Selects protocol, codec,
+    /// addressing, and capabilities for every device operation.
+    pub device_family: DeviceFamily,
     pub input_port_name: String,
     pub output_port_name: String,
     pub request_timeout: Duration,
@@ -33,6 +37,7 @@ pub struct MidiRuntime {
 impl MidiRuntime {
     pub(super) fn from_env(env: &AppEnv) -> Self {
         Self {
+            device_family: env.midi_device_family,
             input_port_name: env.midi_port_substring.clone(),
             output_port_name: env.midi_port_substring.clone(),
             request_timeout: Duration::from_millis(env.midi_timeout_ms),
@@ -114,6 +119,8 @@ pub struct ControlRuntime {
     pub bind_address: String,
     pub listen_port: u16,
     pub scratch_slot: Option<ScratchPattern>,
+    /// Donner B1 scratch slot, human number 1..=128.
+    pub b1_scratch_slot: u16,
     pub backup_dir: Option<String>,
 }
 
@@ -123,6 +130,7 @@ impl ControlRuntime {
             bind_address: env.web_bind.clone(),
             listen_port: env.web_port,
             scratch_slot: None,
+            b1_scratch_slot: env.ui_b1_scratch_slot,
             backup_dir: None,
         }
     }

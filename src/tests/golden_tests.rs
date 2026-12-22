@@ -1,4 +1,4 @@
-//! Golden fixture tests (P8.1 + P8.2).
+//! Golden fixture tests.
 //!
 //! Tests that decode real-device and protocol-shaped fixtures,
 //! verifying exact field values against known truth.
@@ -11,7 +11,7 @@ use crate::step::{Accent, Slide, Time, Transpose};
 use super::fixtures;
 
 // ===========================================================================
-// P8.1: Real-device golden fixture - G1-P4A decode
+// Real-device golden fixture - G1-P4A decode
 // ===========================================================================
 
 #[test]
@@ -205,7 +205,7 @@ fn golden_g1p4a_cross_format_roundtrip() {
 }
 
 // ===========================================================================
-// P8.2: Protocol fixture decode tests
+// Protocol fixture decode tests
 // ===========================================================================
 
 #[test]

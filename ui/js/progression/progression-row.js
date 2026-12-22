@@ -17,6 +17,7 @@ import {
     ROW_NUM_LABEL as NUM_LABEL,
     ROW_PIPE as PIPE,
 } from '../shared/button-classes.js';
+import { deviceName } from '../shared/device-name.js';
 
 // Leftmost column: pattern digit (colored per prog-label-pN) sitting above
 // the BANK push-to-bank button. Digit size matches the other column headers
@@ -103,7 +104,7 @@ function previewColumn(i, p) {
     return `
       <div class="flex flex-col items-stretch gap-1">
         <span class="${COL_LABEL}">PREVIEW</span>
-        <button data-action="pattern-preview" data-pattern-idx="${i}" class="${BTN_NEUTRAL}" title="TD-3 hardware preview (raw pattern)">&#9654; P${p}</button>
+        <button data-action="pattern-preview" data-pattern-idx="${i}" class="${BTN_NEUTRAL}" title="${deviceName()} hardware preview (raw pattern)">&#9654; P${p}</button>
         <div class="relative">
           <button data-action="bass-preview" data-pattern-idx="${i}" class="${BTN_NEUTRAL} w-full" title="Pick and audition a bassline archetype">&#9654; BASSLINE</button>
           <div data-bass-menu="${i}" class="hidden absolute left-full top-0 ml-2 z-30 flex flex-col gap-1 p-2 rounded-lg bg-surface-container shadow-xl border border-outline-variant">

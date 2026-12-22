@@ -55,14 +55,12 @@ export async function startPlayback({
         return firstPatIdx;
     }
 
-    await api.savePattern(
-        scratch.group, scratch.pattern, scratch.side,
-        getPattern(firstPatIdx)
+    await api.savePatternAt(scratch, getPattern(firstPatIdx)
     );
     if (typeof transport.pushStepLane === 'function') {
         await transport.pushStepLane(firstPatIdx);
     }
-    const startSync = await api.transportStart(bpm);
+    const startSync = await api.transportStart(bpm, null, !!getPattern(firstPatIdx).triplet);
     setPlaying(true);
     await transport.start(startSync);
     setStatus(`Playing - P${firstPatIdx + 1} → ${scratch.label}`);

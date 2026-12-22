@@ -60,15 +60,18 @@ Most runtime config changes take effect after restarting the app. The page says 
 
 ### MIDI And Device
 
-Controls MIDI port discovery and request behavior:
+Controls the device family, MIDI port discovery and request behavior:
 
+- `MIDI_DEVICE_FAMILY`
 - `MIDI_PORT_SUBSTRING`
 - `MIDI_STRICT_NAME_MATCH`
 - `MIDI_TIMEOUT_MS`
 - `MIDI_RETRIES`
 - `MIDI_DEVICE_CHANNEL`
 
-Use strict matching when multiple devices have confusingly similar names. Keep retries conservative because TD-3 writes must not be repeated blindly.
+`MIDI_DEVICE_FAMILY` names the hardware behind the ports: `td3` for a Behringer TD-3 or TD-3-MO, `b1` for a Donner B1. It selects the SysEx protocol, the pattern codec, the slot addressing (64 slots as G/P/side, or 128 slots by number) and the capabilities the UI enables. A configuration file without the key loads as `td3`. The launcher writes the key when a device is picked and its settings are saved. `MIDI_PORT_SUBSTRING` is family-independent: a TD-3 reports `TD-3`, a Donner B1 reports `DONNER B1`, and the launcher falls back to the family default name when the configured substring matches no port.
+
+Use strict matching when multiple devices have confusingly similar names. Keep retries conservative because device writes must not be repeated blindly.
 
 `MIDI_DEVICE_CHANNEL` is the MIDI channel, 1 through 16, that the connected TD-3 listens on. It must match the channel set on the device. Two paths send channel-voice messages and are silent on a mismatch:
 
@@ -90,10 +93,13 @@ Controls local server and scratch-slot behavior:
 - `WEB_PORT`
 - `WEB_BIND`
 - `UI_SCRATCH_PATTERN`
+- `UI_B1_SCRATCH_SLOT`
 - `UI_AUTO_CONNECT_TO_MIDI`
 - `UI_AUTO_SET_LIVE_UPDATE`
 
 `UI_SCRATCH_PATTERN` is device-facing. The slot named here can be overwritten by live update, preview, Bank audition, and Progression preview flows.
+
+`UI_B1_SCRATCH_SLOT` is the same thing for a Donner B1: a slot number 1 through 128, used only when `MIDI_DEVICE_FAMILY` is `b1`. The default is 128. The B1 plays the slot selected on the device itself, and the app cannot select it, so LIVE playback is audible only when this slot is the one chosen on the B1. Every LIVE write to it is acknowledged by the device and read back before the clock starts.
 
 ### Sequencer Defaults
 

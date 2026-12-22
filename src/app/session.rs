@@ -1,6 +1,8 @@
 use std::time::Duration;
 
 use crate::config::Config;
+use crate::device_protocol::DeviceFamily;
+use crate::donner_protocol;
 use crate::error::Td3Error;
 use crate::midi_io;
 use crate::pattern::Pattern;
@@ -14,6 +16,8 @@ pub(super) struct CliDeviceSession {
     inbox: std::sync::mpsc::Receiver<Vec<u8>>,
     retries: u32,
     timeout: Duration,
+    family: DeviceFamily,
+    firmware: String,
 }
 
 impl CliDeviceSession {
@@ -32,17 +36,41 @@ impl CliDeviceSession {
             inbox,
             retries: config.midi.retry_count,
             timeout: config.midi.request_timeout,
+            family: config.midi.device_family,
+            firmware: String::new(),
         };
         session.print_device_identity()?;
         Ok(session)
     }
 
+    pub(super) fn family(&self) -> DeviceFamily {
+        self.family
+    }
+
+    pub(super) fn firmware(&self) -> &str {
+        &self.firmware
+    }
+
+    pub(super) fn timeout(&self) -> Duration {
+        self.timeout
+    }
+
     fn print_device_identity(&mut self) -> Result<(), Td3Error> {
-        let info = self.probe_identity()?;
-        eprintln!(
-            "Device: {}, firmware {}",
-            info.product_name, info.firmware_version
-        );
+        let (name, firmware) = match self.family {
+            DeviceFamily::Td3 => {
+                let info = self.probe_identity()?;
+                (info.product_name, info.firmware_version)
+            }
+            DeviceFamily::DonnerB1 => {
+                let info = self.probe_b1()?;
+                (
+                    DeviceFamily::DonnerB1.display_name().to_owned(),
+                    info.firmware.as_text(),
+                )
+            }
+        };
+        eprintln!("Device: {}, firmware {}", name, firmware);
+        self.firmware = firmware;
         Ok(())
     }
 
@@ -54,12 +82,33 @@ impl CliDeviceSession {
         })
     }
 
+    fn probe_b1(&mut self) -> Result<donner_protocol::B1DeviceInfo, Td3Error> {
+        let retries = self.retries;
+        let timeout = self.timeout;
+        td3_protocol::with_retry(retries, "B1 device probe", || {
+            donner_protocol::probe_b1(&mut self.output, &self.inbox, timeout)
+        })
+    }
+
+    fn require_family(&self, expected: DeviceFamily) -> Result<(), Td3Error> {
+        if self.family == expected {
+            Ok(())
+        } else {
+            Err(Td3Error::CliError(format!(
+                "this operation needs a {} session but the configured device family is {}",
+                expected.display_name(),
+                self.family.display_name()
+            )))
+        }
+    }
+
     pub(super) fn download_pattern(
         &mut self,
         patgroup: u8,
         slot: u8,
         side: u8,
     ) -> Result<(Vec<u8>, Pattern), Td3Error> {
+        self.require_family(DeviceFamily::Td3)?;
         let retries = self.retries;
         let timeout = self.timeout;
         td3_protocol::with_retry(retries, "pattern download", || {
@@ -81,6 +130,7 @@ impl CliDeviceSession {
         slot: u8,
         side: u8,
     ) -> Result<(), Td3Error> {
+        self.require_family(DeviceFamily::Td3)?;
         td3_protocol::upload_pattern(
             &mut self.output,
             &self.inbox,
@@ -96,6 +146,7 @@ impl CliDeviceSession {
         &mut self,
         source: td3_protocol::SyncSource,
     ) -> Result<(), Td3Error> {
+        self.require_family(DeviceFamily::Td3)?;
         td3_protocol::set_sync_source(&mut self.output, &self.inbox, source, self.timeout)
     }
 
@@ -106,5 +157,15 @@ impl CliDeviceSession {
             retries: self.retries,
             timeout: self.timeout,
         }
+    }
+
+    /// Output connection and inbox for family-specific exchanges.
+    pub(super) fn exchange_parts(
+        &mut self,
+    ) -> (
+        &mut midir::MidiOutputConnection,
+        &std::sync::mpsc::Receiver<Vec<u8>>,
+    ) {
+        (&mut self.output, &self.inbox)
     }
 }

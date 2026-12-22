@@ -18,7 +18,7 @@ use super::midi_events::{
     flush_note_offs_through_offset, send_due_events_until_update_boundary,
     send_events_at_exact_offset, silence_all, DispatchLedger, DueEventsResult,
 };
-use super::schedule::AuditionSchedule;
+use super::schedule::{AuditionSchedule, CyclePeriodAccumulator};
 use super::updates::{
     acknowledge_cycle_boundary_update, apply_schedule_update_at_phase, apply_schedule_update_now,
     current_cycle_phase_us, cycle_timing_at_now, install_schedule_at_cycle_boundary,
@@ -52,7 +52,8 @@ pub(super) fn run_audition(
     // moved into the future. Cleared at every cycle rollover after
     // boundary Note Off handling.
     let mut dispatched = DispatchLedger::new();
-    let mut cycle_period = Duration::from_micros(schedule.cycle_period_us.max(1));
+    let mut cycle_accumulator = CyclePeriodAccumulator::new(&schedule);
+    let mut cycle_period = cycle_accumulator.current_duration();
     let start_delay = remaining_start_delay(
         target_epoch_micros,
         crate::web::start_schedule::current_epoch_micros(),
@@ -129,6 +130,7 @@ pub(super) fn run_audition(
             let rollover = rollover_cycle_with_sender(
                 &mut schedule,
                 &mut cycle_period,
+                &mut cycle_accumulator,
                 &mut epoch,
                 &mut next_event,
                 &mut sounding,
@@ -175,7 +177,7 @@ pub(super) fn run_audition(
                         .map_err(|e| Td3Error::Midi(format!("raw send: {}", e)))
                 });
                 absorb_command_batch(
-                    commands,
+                    *commands,
                     schedule_generation,
                     &mut pending_update,
                     &mut queued_next_cycle,
@@ -184,6 +186,7 @@ pub(super) fn run_audition(
                 apply_pending_update_if_safe(
                     &mut schedule,
                     &mut cycle_period,
+                    &mut cycle_accumulator,
                     &mut epoch,
                     &mut next_event,
                     sounding.is_empty(),
@@ -208,6 +211,7 @@ pub(super) fn run_audition(
                 match process_due_events_with_sender(
                     &mut schedule,
                     &mut cycle_period,
+                    &mut cycle_accumulator,
                     &mut epoch,
                     &mut next_event,
                     &mut sounding,
@@ -257,6 +261,18 @@ pub(super) fn run_audition(
 
 pub(crate) fn remaining_start_delay(target_epoch_micros: u64, now_epoch_micros: u64) -> Duration {
     Duration::from_micros(target_epoch_micros.saturating_sub(now_epoch_micros))
+}
+
+#[cfg(test)]
+pub(crate) fn accumulated_cycle_span_micros(schedule: &AuditionSchedule, cycles: usize) -> u128 {
+    let mut accumulator = CyclePeriodAccumulator::new(schedule);
+    let mut duration = accumulator.current_duration();
+    let mut total = 0u128;
+    for _ in 0..cycles {
+        total = total.saturating_add(duration.as_micros());
+        duration = accumulator.next_duration();
+    }
+    total
 }
 
 fn reject_command(command: AuditionCommand, error: AuditionUpdateError) {
@@ -315,7 +331,7 @@ where
             written.push(bytes.to_vec());
             port(bytes)
         });
-        absorb_command_batch(commands, 0, &mut pending_update, &mut queued_next_cycle);
+        absorb_command_batch(*commands, 0, &mut pending_update, &mut queued_next_cycle);
     }
     let results = replies
         .into_iter()
@@ -381,6 +397,7 @@ fn absorb_command_batch(
 fn apply_pending_update_if_safe(
     schedule: &mut AuditionSchedule,
     cycle_period: &mut Duration,
+    cycle_accumulator: &mut CyclePeriodAccumulator,
     epoch: &mut Instant,
     next_event: &mut usize,
     sounding_is_empty: bool,
@@ -401,6 +418,7 @@ fn apply_pending_update_if_safe(
             MorphUpdateDisposition::InstallNow => apply_schedule_update_now(
                 schedule,
                 cycle_period,
+                cycle_accumulator,
                 epoch,
                 next_event,
                 updated,
@@ -419,6 +437,7 @@ fn apply_pending_update_if_safe(
 fn process_due_events_with_sender<F>(
     schedule: &mut AuditionSchedule,
     cycle_period: &mut Duration,
+    cycle_accumulator: &mut CyclePeriodAccumulator,
     epoch: &mut Instant,
     next_event: &mut usize,
     sounding: &mut BTreeSet<u8>,
@@ -450,6 +469,7 @@ where
         && try_apply_update_at_phase(
             schedule,
             cycle_period,
+            cycle_accumulator,
             epoch,
             next_event,
             dispatched,
@@ -474,6 +494,7 @@ where
         try_apply_update_at_phase(
             schedule,
             cycle_period,
+            cycle_accumulator,
             epoch,
             next_event,
             dispatched,
@@ -495,6 +516,7 @@ where
 fn try_apply_update_at_phase(
     schedule: &mut AuditionSchedule,
     cycle_period: &mut Duration,
+    cycle_accumulator: &mut CyclePeriodAccumulator,
     epoch: &mut Instant,
     next_event: &mut usize,
     dispatched: &DispatchLedger,
@@ -511,6 +533,7 @@ fn try_apply_update_at_phase(
             apply_schedule_update_at_phase(
                 schedule,
                 cycle_period,
+                cycle_accumulator,
                 epoch,
                 next_event,
                 updated,
@@ -565,6 +588,7 @@ where
 fn rollover_cycle_with_sender<F>(
     schedule: &mut AuditionSchedule,
     cycle_period: &mut Duration,
+    cycle_accumulator: &mut CyclePeriodAccumulator,
     epoch: &mut Instant,
     next_event: &mut usize,
     sounding: &mut BTreeSet<u8>,
@@ -597,7 +621,7 @@ where
             WaitOutcome::Commands(mut commands) => {
                 flush_raw_sends(&mut commands, send);
                 absorb_command_batch(
-                    commands,
+                    *commands,
                     *schedule_generation,
                     pending_update,
                     queued_next_cycle,
@@ -626,6 +650,7 @@ where
             let (acknowledgements, queued_cycle_us) = install_schedule_at_cycle_boundary(
                 schedule,
                 cycle_period,
+                cycle_accumulator,
                 epoch,
                 next_event,
                 queued,
@@ -667,6 +692,7 @@ where
             boundary_acknowledgements = Some(install_schedule_at_cycle_boundary(
                 schedule,
                 cycle_period,
+                cycle_accumulator,
                 epoch,
                 next_event,
                 updated,
@@ -677,11 +703,13 @@ where
 
     if boundary_acknowledgements.is_none() {
         *epoch = cycle_end;
+        *cycle_period = cycle_accumulator.next_duration();
         *next_event = 0;
     }
     let late = Instant::now().saturating_duration_since(*epoch);
     if late >= *cycle_period {
         *epoch = Instant::now();
+        *cycle_period = cycle_accumulator.reset(schedule);
     }
     if stop.load(Ordering::Acquire) {
         if let Some((acknowledgements, _)) = boundary_acknowledgements {
@@ -718,6 +746,7 @@ where
 pub(crate) struct AuditionTransitionTestHarness {
     schedule: AuditionSchedule,
     cycle_period: Duration,
+    cycle_accumulator: CyclePeriodAccumulator,
     epoch: Instant,
     next_event: usize,
     sounding: BTreeSet<u8>,
@@ -733,12 +762,14 @@ pub(crate) struct AuditionTransitionTestHarness {
 #[cfg(test)]
 impl AuditionTransitionTestHarness {
     pub(crate) fn new(schedule: AuditionSchedule) -> Self {
-        let cycle_period = Duration::from_micros(schedule.cycle_period_us.max(1));
+        let cycle_accumulator = CyclePeriodAccumulator::new(&schedule);
+        let cycle_period = cycle_accumulator.current_duration();
         let now = Instant::now();
         let epoch = now.checked_sub(cycle_period).unwrap_or(now);
         Self {
             schedule,
             cycle_period,
+            cycle_accumulator,
             epoch,
             next_event: 0,
             sounding: BTreeSet::new(),
@@ -777,6 +808,7 @@ impl AuditionTransitionTestHarness {
         let defer_to_rollover = process_due_events_with_sender(
             &mut self.schedule,
             &mut self.cycle_period,
+            &mut self.cycle_accumulator,
             &mut self.epoch,
             &mut self.next_event,
             &mut self.sounding,
@@ -800,6 +832,7 @@ impl AuditionTransitionTestHarness {
         apply_pending_update_if_safe(
             &mut self.schedule,
             &mut self.cycle_period,
+            &mut self.cycle_accumulator,
             &mut self.epoch,
             &mut self.next_event,
             self.sounding.is_empty(),
@@ -815,6 +848,7 @@ impl AuditionTransitionTestHarness {
         apply_pending_update_if_safe(
             &mut self.schedule,
             &mut self.cycle_period,
+            &mut self.cycle_accumulator,
             &mut self.epoch,
             &mut self.next_event,
             self.sounding.is_empty(),
@@ -842,6 +876,7 @@ impl AuditionTransitionTestHarness {
         try_apply_update_at_phase(
             &mut self.schedule,
             &mut self.cycle_period,
+            &mut self.cycle_accumulator,
             &mut self.epoch,
             &mut self.next_event,
             &self.dispatched,
@@ -933,6 +968,7 @@ impl AuditionTransitionTestHarness {
         let continued = rollover_cycle_with_sender(
             &mut self.schedule,
             &mut self.cycle_period,
+            &mut self.cycle_accumulator,
             &mut self.epoch,
             &mut self.next_event,
             &mut self.sounding,
@@ -975,6 +1011,7 @@ impl AuditionTransitionTestHarness {
         let continued = rollover_cycle_with_sender(
             &mut self.schedule,
             &mut self.cycle_period,
+            &mut self.cycle_accumulator,
             &mut self.epoch,
             &mut self.next_event,
             &mut self.sounding,
@@ -1006,6 +1043,7 @@ impl AuditionTransitionTestHarness {
         let continued = rollover_cycle_with_sender(
             &mut self.schedule,
             &mut self.cycle_period,
+            &mut self.cycle_accumulator,
             &mut self.epoch,
             &mut self.next_event,
             &mut self.sounding,
@@ -1040,6 +1078,7 @@ impl AuditionTransitionTestHarness {
         let continued = rollover_cycle_with_sender(
             &mut self.schedule,
             &mut self.cycle_period,
+            &mut self.cycle_accumulator,
             &mut self.epoch,
             &mut self.next_event,
             &mut self.sounding,
@@ -1070,6 +1109,7 @@ impl AuditionTransitionTestHarness {
         let continued = rollover_cycle_with_sender(
             &mut self.schedule,
             &mut self.cycle_period,
+            &mut self.cycle_accumulator,
             &mut self.epoch,
             &mut self.next_event,
             &mut self.sounding,

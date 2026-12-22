@@ -10,7 +10,6 @@
 /backups
 /tmp
 /logs
-/.archon
 playwright.config.mjs
 tests/playwright/
 /.playwright-cli

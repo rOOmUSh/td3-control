@@ -200,36 +200,46 @@ export async function getCursorInfo(mode) {
 // Device backup store
 // ---------------------------------------------------------------------------
 
+/** Family of a stored backup record. Records written before the field
+ * existed are TD-3 backups. */
+export function backupFamily(record) {
+    return record && typeof record.family === 'string' ? record.family : 'td3';
+}
+
 /**
  * Store a full device bank backup.
  * @param {Array} patterns - array of { group, pattern, side, data }
  * @param {string} firmware - firmware version string
+ * @param {string} [family] - device family, 'td3' when omitted
  */
-export async function storeBackup(patterns, firmware) {
+export async function storeBackup(patterns, firmware, family) {
     const store = tx(STORES.backup, 'readwrite');
     await idbRequest(store.add({
         patterns,
         firmware: firmware || 'unknown',
+        family: family || 'td3',
         timestamp: Date.now(),
     }));
 }
 
 /**
- * Get the most recent device backup, or null if none exists.
+ * Get the most recent device backup for `family` ('td3' when omitted),
+ * or null if none exists.
  */
-export async function getLatestBackup() {
+export async function getLatestBackup(family) {
+    const wanted = family || 'td3';
     const store = tx(STORES.backup, 'readonly');
-    const req = store.openCursor(null, 'prev');
-    const cursor = await idbRequest(req);
-    return cursor ? cursor.value : null;
+    let cursor = await idbRequest(store.openCursor(null, 'prev'));
+    while (cursor) {
+        if (backupFamily(cursor.value) === wanted) return cursor.value;
+        cursor = await idbRequest(cursor.continue());
+    }
+    return null;
 }
 
 /**
- * Check whether any backup exists in the store.
+ * Check whether a backup for `family` ('td3' when omitted) exists.
  */
-export async function hasBackup() {
-    const store = tx(STORES.backup, 'readonly');
-    const req = store.count();
-    const count = await idbRequest(req);
-    return count > 0;
+export async function hasBackup(family) {
+    return (await getLatestBackup(family)) !== null;
 }

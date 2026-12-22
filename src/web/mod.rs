@@ -32,7 +32,7 @@ use crate::app_env::AppEnv;
 use crate::config::Config;
 use crate::error::Td3Error;
 use crate::library::store::LibraryStore;
-use crate::midi_session::{establish_td3_midi_session, Td3MidiSessionConfig};
+use crate::midi_session::{establish_midi_session, MidiSessionConfig};
 use crate::td3_protocol;
 
 /// Start the web server and block until shutdown.
@@ -102,7 +102,8 @@ pub async fn start_server(
 
     // Resolved MIDI runtime config - precedence is CLI flag > env file >
     // template, all already merged into `Config`/`env` by this point.
-    let midi_runtime = midi_runtime_config_from_resolved(&config.midi);
+    let b1_scratch_block = config.control.b1_scratch_slot.saturating_sub(1) as u8;
+    let midi_runtime = midi_runtime_config_from_resolved(&config.midi, b1_scratch_block);
     let midi_export_options = crate::formats::mid::MidiExportOptions::from_env(env);
     let midi_import_options = crate::formats::mid_import::MidiImportOptions::from_env(env);
 
@@ -262,8 +263,10 @@ async fn auto_connect(shared_state: &std::sync::Arc<state::AppState>, config: &C
     let out_port_name = config.midi.output_port_name.clone();
     let strict = config.midi.strict_name_match;
     let probe_timeout = config.midi.request_timeout;
+    let family = config.midi.device_family;
     let result = tokio::task::block_in_place(move || {
-        establish_td3_midi_session(Td3MidiSessionConfig {
+        establish_midi_session(MidiSessionConfig {
+            family,
             input_port_name: &in_port_name,
             output_port_name: &out_port_name,
             strict_name_match: strict,
@@ -285,15 +288,10 @@ async fn auto_connect(shared_state: &std::sync::Arc<state::AppState>, config: &C
                 established.info.product_name, established.info.firmware_version
             );
             let mut guard = shared_state.midi.session.lock().await;
-            *guard = Some(state::MidiSession {
-                generation: shared_state.midi.next_session_generation(),
-                out_conn: Some(established.out_conn),
-                rx: established.rx,
-                _in_conn: established.in_conn,
-                product_name: established.info.product_name,
-                firmware_version: established.info.firmware_version,
-                sync_source: established.info.sync_source,
-            });
+            *guard = Some(state::MidiSession::from_established(
+                shared_state.midi.next_session_generation(),
+                established,
+            ));
         }
         Err(e) => {
             eprintln!("Auto-connect failed (device not found): {}", e);
@@ -304,8 +302,11 @@ async fn auto_connect(shared_state: &std::sync::Arc<state::AppState>, config: &C
 
 pub(crate) fn midi_runtime_config_from_resolved(
     midi: &crate::config::MidiRuntime,
+    b1_scratch_block: u8,
 ) -> state::MidiRuntimeConfig {
     state::MidiRuntimeConfig {
+        device_family: midi.device_family,
+        b1_scratch_block,
         input_port_name: midi.input_port_name.clone(),
         output_port_name: midi.output_port_name.clone(),
         strict_name_match: midi.strict_name_match,

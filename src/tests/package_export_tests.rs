@@ -111,7 +111,7 @@ fn read_zip(path: &std::path::Path) -> ZipArchive<Cursor<Vec<u8>>> {
 
 fn zip_entries(z: &mut ZipArchive<Cursor<Vec<u8>>>) -> Vec<String> {
     (0..z.len())
-        .map(|i| z.by_index(i).unwrap().name().to_string())
+        .map(|i| z.by_index(i).unwrap().name().unwrap().to_string())
         .collect()
 }
 

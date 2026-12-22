@@ -35,6 +35,7 @@ fn control_config_with_unmatched_port(backup_dir: PathBuf) -> Config {
     Config {
         mode: Mode::Control,
         midi: MidiRuntime {
+            device_family: crate::device_protocol::DeviceFamily::Td3,
             input_port_name: NEVER_MATCHES_ANY_PORT.to_string(),
             output_port_name: NEVER_MATCHES_ANY_PORT.to_string(),
             request_timeout: Duration::from_secs(1),
@@ -61,6 +62,7 @@ fn control_config_with_unmatched_port(backup_dir: PathBuf) -> Config {
             bind_address: "127.0.0.1".to_string(),
             listen_port: 3030,
             scratch_slot: None,
+            b1_scratch_slot: 128,
             backup_dir: Some(backup_dir.to_string_lossy().into_owned()),
         },
     }

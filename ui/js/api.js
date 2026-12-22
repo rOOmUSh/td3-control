@@ -1,4 +1,6 @@
-// Fetch wrappers for the TD-3 backend API.
+// Fetch wrappers for the td3-control backend API.
+
+import { requestAddress } from './shared/device-target.js';
 
 const BASE = '/api';
 
@@ -31,8 +33,13 @@ export const api = {
     connect:    (body)  => request('POST', '/midi/connect', body || {}),
     disconnect: ()      => request('POST', '/midi/disconnect', {}),
     setSyncSource: (source) => request('POST', '/midi/sync-source', { source }),
+    // TD-3 tuple address. Kept for callers that iterate G/P/side.
     loadPattern:(g,p,s) => request('POST', '/pattern/load', { patgroup: g, pattern: p, side: s }),
     savePattern:(g,p,s,data) => request('POST', '/pattern/save', { patgroup: g, pattern: p, side: s, data }),
+    // Family-aware address: a target from shared/device-target.js (TD-3
+    // tuple or Donner B1 slot). The wire body follows the target family.
+    loadPatternAt:(target) => request('POST', '/pattern/load', requestAddress(target)),
+    savePatternAt:(target, data) => request('POST', '/pattern/save', { ...requestAddress(target), data }),
     // payload: either { content: string, format } for text formats
     // (toml/json/steps/pat) or { bytes: number[], format } for binary
     // formats (seq/mid). Byte arrays go through JSON as plain arrays - no
@@ -139,9 +146,13 @@ export const api = {
         }
         return await res.blob();
     },
-    transportStart:(bpm, targetEpochMicros = null)=> {
+    // `triplet` names the geometry of the pattern in the scratch slot so a
+    // device whose wire clock depends on it (Donner B1) runs the right
+    // ratio. Omitted means straight.
+    transportStart:(bpm, targetEpochMicros = null, triplet = null)=> {
         const body = { centibpm: Math.round(bpm * 100) };
         if (targetEpochMicros != null) body.targetEpochMicros = targetEpochMicros;
+        if (triplet != null) body.triplet = !!triplet;
         return request('POST', '/transport/start', body);
     },
     transportStop: ()   => request('POST', '/transport/stop', {}),

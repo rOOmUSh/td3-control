@@ -265,7 +265,7 @@ fn clap_rejects_unknown_subcommand() {
     assert!(result.is_err());
 }
 
-// ── P9.1: CLI error type tests ─────────────────────────────────────
+// ── CLI error type tests ─────────────────────────────────────
 
 #[test]
 fn parse_group_returns_cli_error() {

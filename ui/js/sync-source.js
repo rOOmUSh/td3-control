@@ -3,7 +3,9 @@
 
 import { api } from './api.js';
 
-const ALL_SOURCES = ['int', 'usb', 'din', 'trig'];
+// `auto` exists only on the Donner B1; its pill is shown for that family.
+const ALL_SOURCES = ['int', 'usb', 'din', 'trig', 'auto'];
+const B1_ONLY_SOURCES = ['auto'];
 
 let pillButtons = [];
 let setStatus = () => {};
@@ -36,11 +38,13 @@ export function updateFromStatus(statusRes) {
 
     const enabled = connected && !inFlight;
     const activeKey = connected && source ? source : 'usb';
+    const family = statusRes && typeof statusRes.device_family === 'string' ? statusRes.device_family : 'td3';
 
     for (const btn of pillButtons) {
         const key = btn.dataset.sync;
         btn.disabled = !enabled;
         btn.classList.toggle('sync-pill--active', key === activeKey);
+        if (B1_ONLY_SOURCES.includes(key)) btn.hidden = family !== 'b1';
     }
 }
 

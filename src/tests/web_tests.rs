@@ -575,16 +575,19 @@ fn tick_interval_zero_centibpm_treats_as_minimum() {
 
 #[test]
 fn pattern_wrap_duration_85_bpm_normal_16_steps() {
-    // 85.00 BPM (centibpm 8500) - same value as the legacy integer test.
+    // 85.00 BPM (centibpm 8500), 96 pulses. The span is rounded once,
+    // not per pulse: 96 * 250_000_000 / 8500. Rounding each pulse first
+    // gave 2_823_456, which is 26 ppm short of the cycle.
     let duration = clock::pattern_wrap_duration(8_500, 16, false);
-    assert_eq!(duration.as_micros(), 2_823_456);
+    assert_eq!(duration.as_micros(), 2_823_529);
 }
 
 #[test]
 fn pattern_wrap_duration_120_bpm_triplet_16_steps() {
-    // 120.00 BPM (centibpm 12000) - same value as the legacy integer test.
+    // 120.00 BPM (centibpm 12000), 128 pulses. Rounding each pulse first
+    // gave 2_666_624, which is 16 ppm short of the cycle.
     let duration = clock::pattern_wrap_duration(12_000, 16, true);
-    assert_eq!(duration.as_micros(), 2_666_624);
+    assert_eq!(duration.as_micros(), 2_666_666);
 }
 
 // =========================================================================
@@ -931,6 +934,7 @@ async fn transport_wrap_pulse_returns_inactive_when_stopped_after_acceptance() {
         transport_id: 7,
         playing: true,
         runner: None,
+        profile: crate::web::clock::ClockProfile::default(),
     });
 
     let req = TransportWrapPulseRequest {

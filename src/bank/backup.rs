@@ -87,15 +87,25 @@ pub fn write_backup_zip(
     midi_opts: &MidiExportOptions,
 ) -> Result<BackupResult, Td3Error> {
     formats::steps_txt::centibpm_from_integer_bpm(midi_opts.bpm)?;
+    let zip_bytes = build_zip_bytes(bank, midi_opts)?;
+    let stem = format!("bank_{}_backup", kind.stem_tag());
+    write_named_backup_zip(backup_dir, &stem, &zip_bytes)
+}
+
+/// Persist prebuilt zip bytes as `<stem>_<TS>-<short-hash>.zip` in
+/// `backup_dir` using the atomic write, rename, hash, rename protocol.
+pub(crate) fn write_named_backup_zip(
+    backup_dir: &Path,
+    stem: &str,
+    zip_bytes: &[u8],
+) -> Result<BackupResult, Td3Error> {
     ensure_backup_dir(backup_dir)?;
 
-    let base = choose_base_name(backup_dir, kind)?;
+    let base = choose_base_name(backup_dir, stem)?;
     let tmp_path = backup_dir.join(format!("{}.zip.tmp", base));
     let zip_path = backup_dir.join(format!("{}.zip", base));
 
-    let zip_bytes = build_zip_bytes(bank, midi_opts)?;
-
-    write_file_synced(&tmp_path, &zip_bytes)?;
+    write_file_synced(&tmp_path, zip_bytes)?;
 
     fs::rename(&tmp_path, &zip_path).map_err(|e| {
         let _ = fs::remove_file(&tmp_path);
@@ -131,9 +141,9 @@ pub fn write_backup_zip(
 
 /// Pick a collision-free base name. Timestamp at second granularity; append
 /// PID if a same-second backup already exists in the dir.
-fn choose_base_name(dir: &Path, kind: BackupKind) -> Result<String, Td3Error> {
+fn choose_base_name(dir: &Path, stem: &str) -> Result<String, Td3Error> {
     let ts = timestamp_utc(SystemTime::now());
-    let base = format!("bank_{}_backup_{}", kind.stem_tag(), ts);
+    let base = format!("{}_{}", stem, ts);
     if !collides(dir, &base)? {
         return Ok(base);
     }
@@ -270,7 +280,7 @@ fn render_format(
 // Helpers
 // ---------------------------------------------------------------------------
 
-fn sha256_hex(data: &[u8]) -> String {
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(data);
     let digest = h.finalize();
@@ -282,7 +292,7 @@ fn sha256_hex(data: &[u8]) -> String {
 }
 
 /// UTC timestamp `YYYY-MM-DD_HH-MM-SS` (no chrono dep). Howard Hinnant's civil_from_days.
-fn timestamp_utc(now: SystemTime) -> String {
+pub(crate) fn timestamp_utc(now: SystemTime) -> String {
     let secs = now
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())

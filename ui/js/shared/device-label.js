@@ -40,17 +40,21 @@ export function isMoFirmware(firmware) {
  * the firmware is missing or unreadable, so an unknown device is never
  * relabelled on a guess.
  */
-export function deviceLabel(productName, firmware) {
+export function deviceLabel(productName, firmware, family) {
+    const reported = typeof productName === 'string' && productName ? productName : '';
+    // The firmware rule only separates the two TD-3 models. Any other
+    // family keeps the name the server reported, whatever its version.
+    if (family && family !== 'td3') return reported;
     if (isMoFirmware(firmware)) return MO_LABEL;
-    return typeof productName === 'string' && productName ? productName : '';
+    return reported;
 }
 
 /**
  * The `NAME vX.Y.Z` line shown beside the connection light. An absent
  * firmware renders as `?`, matching what the label did before.
  */
-export function deviceLabelWithFirmware(productName, firmware) {
-    const name = deviceLabel(productName, firmware);
+export function deviceLabelWithFirmware(productName, firmware, family) {
+    const name = deviceLabel(productName, firmware, family);
     if (!name) return '';
     return `${name} v${firmware || '?'}`;
 }

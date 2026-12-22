@@ -261,7 +261,7 @@ impl AuditionCommandBatch {
 
 pub(super) enum WaitOutcome {
     Deadline,
-    Commands(AuditionCommandBatch),
+    Commands(Box<AuditionCommandBatch>),
     Stop,
 }
 
@@ -342,7 +342,7 @@ fn coalesce_command(
                 }
             }
             Err(TryRecvError::Disconnected) => return WaitOutcome::Stop,
-            Err(TryRecvError::Empty) => return WaitOutcome::Commands(batch),
+            Err(TryRecvError::Empty) => return WaitOutcome::Commands(Box::new(batch)),
         }
     }
 }
@@ -369,10 +369,7 @@ pub(crate) fn deadline_drain_observes_queued_update(schedule: AuditionSchedule) 
     }
     matches!(
         drain_commands_now(&stop, &command_rx, 0),
-        WaitOutcome::Commands(AuditionCommandBatch {
-            next_cycle_update: Some(_),
-            ..
-        })
+        WaitOutcome::Commands(commands) if commands.next_cycle_update.is_some()
     )
 }
 
@@ -405,10 +402,7 @@ pub(crate) fn coalescing_rejects_stale_without_losing_valid(schedule: AuditionSc
 
     let retained_valid = matches!(
         drain_commands_now(&stop, &command_rx, 0),
-        WaitOutcome::Commands(AuditionCommandBatch {
-            next_cycle_update: Some(_),
-            ..
-        })
+        WaitOutcome::Commands(commands) if commands.next_cycle_update.is_some()
     );
     let rejected_stale = matches!(
         stale_rx.try_recv(),

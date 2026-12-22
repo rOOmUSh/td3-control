@@ -27,7 +27,7 @@ pub async fn pattern_audition(
     }
     let gate_percent = validate_gate_percent(req.gate_percent)?;
     let morph_amount = resolve_morph_amount(&req)?;
-    let lanes = validate_step_lanes(&req)?;
+    let lanes = supported_lanes(&state, validate_step_lanes(&req)?).await;
 
     let channel = resolve_midi_channel(req.midi_channel, state.midi.runtime.device_channel)?;
 
@@ -57,6 +57,13 @@ pub async fn pattern_audition(
         let session = guard
             .as_mut()
             .ok_or(AppError::BadRequest("not connected".into()))?;
+        // A Donner B1 glides on overlapping host notes only in Multi
+        // Trigger Off Slide; the switch is verified before the runner
+        // takes the port and undone on disconnect.
+        let timeout = state.midi.runtime.timeout;
+        tokio::task::block_in_place(|| {
+            super::super::b1_live::ensure_slide_multi_trigger(session, timeout)
+        })?;
         let generation = session.generation;
         let out_conn = session.out_conn.take().ok_or(AppError::BadRequest(
             "transport already running - stop it first".into(),
@@ -223,7 +230,7 @@ pub async fn pattern_audition_update(
     }
     let gate_percent = validate_gate_percent(req.gate_percent)?;
     let morph_amount = resolve_morph_amount(&req)?;
-    let lanes = validate_step_lanes(&req)?;
+    let lanes = supported_lanes(&state, validate_step_lanes(&req)?).await;
 
     let channel = resolve_midi_channel(req.midi_channel, state.midi.runtime.device_channel)?;
 
@@ -289,7 +296,7 @@ pub async fn pattern_audition_queue_next_cycle(
     }
     let gate_percent = validate_gate_percent(req.gate_percent)?;
     let morph_amount = resolve_morph_amount(&req)?;
-    let lanes = validate_step_lanes(&req)?;
+    let lanes = supported_lanes(&state, validate_step_lanes(&req)?).await;
 
     let channel = resolve_midi_channel(req.midi_channel, state.midi.runtime.device_channel)?;
 
@@ -441,6 +448,30 @@ fn resolve_midi_channel(requested: Option<u32>, configured: u8) -> Result<u8, Ap
             Ok(value as u8)
         }
     }
+}
+
+/// Drop the cutoff lane when the connected device has no filter cutoff
+/// capability, so a project that carries TD-3-MO lane data never turns
+/// into Control Change traffic on a device that ignores it. The lane
+/// values stay in the project; only the outgoing schedule omits them.
+async fn supported_lanes(
+    state: &Arc<AppState>,
+    mut lanes: crate::formats::mid::StepLanes,
+) -> crate::formats::mid::StepLanes {
+    if lanes.cutoffs.is_none() {
+        return lanes;
+    }
+    let guard = state.midi.session.lock().await;
+    if let Some(session) = guard.as_ref() {
+        if !session.capabilities.filter_cutoff {
+            log::info!(
+                "dropping cutoff lane: {} has no filter cutoff capability",
+                session.family.display_name()
+            );
+            lanes.cutoffs = None;
+        }
+    }
+    lanes
 }
 
 /// Validate the optional per-step lanes: exactly 16 entries each, gates

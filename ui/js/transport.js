@@ -502,6 +502,21 @@ function applyLiveBpm(value, { relayRemote = true } = {}) {
     if (relayRemote) mirrorRemoteBpm();
 }
 
+/**
+ * Send a tempo set while the start request was in flight. `applyLiveBpm`
+ * sends nothing before playback is confirmed, so the transport still runs
+ * at `startBpm`.
+ */
+function syncBpmChangedDuringStart(startBpm) {
+    if (state.getBpm() === startBpm) return;
+    pauseBeatTimerForBpm(startBpm);
+    if (auditionMode) {
+        syncAuditionPattern();
+    } else {
+        queueDeviceBpmSync();
+    }
+}
+
 function pauseBeatTimerForBpm(previousBpm) {
     if (bpmPausePhase) return;
     const timing = currentPlaybackTiming();
@@ -725,6 +740,7 @@ async function togglePlay(event, options = {}) {
             // double-send and leave the preview button lit.
             await preview.stop();
 
+            const startBpm = state.getBpm();
             let targetEpochMicros = Number.isFinite(options.targetEpochMicros)
                 ? options.targetEpochMicros
                 : null;
@@ -732,7 +748,7 @@ async function togglePlay(event, options = {}) {
             if (!remoteTriggered && remoteSync.isEnabled()) {
                 targetEpochMicros = plannedStartTargetEpochMicros(event);
                 remotePlayOutcome = captureRemoteRelay(remoteSync.relayPlay({
-                    centibpm: Math.round(state.getBpm() * 100),
+                    centibpm: Math.round(startBpm * 100),
                     targetEpochMicros,
                 }));
             }
@@ -750,7 +766,7 @@ async function togglePlay(event, options = {}) {
                 const startMorphPercent = morphRequestPercent(pat, state.getTripletMorphPercent());
                 const auditionStart = await api.auditionPattern(
                     pat,
-                    state.getBpm(),
+                    startBpm,
                     true,
                     targetEpochMicros,
                     state.getGatePercent(),
@@ -781,14 +797,20 @@ async function togglePlay(event, options = {}) {
             } else {
                 auditionMode = false;
                 await startTimelinePlayback();
-                const startSync = await api.transportStart(state.getBpm(), targetEpochMicros);
+                const startSync = await api.transportStart(
+                    startBpm,
+                    targetEpochMicros,
+                    currentDevicePatternIdx != null ? !!state.getTriplet(currentDevicePatternIdx) : false,
+                );
                 state.setPlaying(true);
                 startBeatTimer(startSync);
                 startWrapSync(startSync);
             }
+            syncBpmChangedDuringStart(startBpm);
 
             if (remotePlayOutcome) {
                 await reportRemoteRelayOutcome(remotePlayOutcome, 'play');
+                if (state.getBpm() !== startBpm) mirrorRemoteBpm();
             }
         }
         updatePlayButton();
@@ -924,8 +946,7 @@ async function startTimelinePlayback() {
             try {
                 const pat = state.getPattern(patIdx);
                 if (pat) {
-                    await api.savePattern(
-                        scratchSlot.group, scratchSlot.pattern, scratchSlot.side, pat,
+                    await api.savePatternAt(scratchSlot, pat,
                     );
                     await pushStepLane(patIdx);
                     setStatus(`Playing P${patIdx + 1}`);
@@ -953,8 +974,7 @@ async function startTimelinePlayback() {
         try {
             const pat = state.getPattern(firstPatIdx);
             if (pat) {
-                await api.savePattern(
-                    scratchSlot.group, scratchSlot.pattern, scratchSlot.side, pat,
+                await api.savePatternAt(scratchSlot, pat,
                 );
                 await pushStepLane(firstPatIdx);
                 setStatus(`Playing P${firstPatIdx + 1} - loop 1/${activeTimelineSlots}`);
@@ -1389,8 +1409,7 @@ function advanceBeat() {
                         if (state.isLiveUpdate() && state.isConnected()) {
                             nextPatternSent = true;
                             queuedPatternIdx = nextPatIdx;
-                            api.savePattern(
-                                scratchSlot.group, scratchSlot.pattern, scratchSlot.side, pat,
+                            api.savePatternAt(scratchSlot, pat,
                             ).then(() => {
                                 queuedDeviceTiming = queuedTiming;
                                 setStatus(`Pre-loaded P${nextPatIdx + 1}`);
@@ -1751,8 +1770,7 @@ function immediateScratchSave(tl, slot) {
         queuedDeviceTiming = queuedTiming;
         return;
     }
-    api.savePattern(
-        scratchSlot.group, scratchSlot.pattern, scratchSlot.side, pat,
+    api.savePatternAt(scratchSlot, pat,
     ).then(() => {
         queuedDeviceTiming = queuedTiming;
         setStatus(`P${patIdx + 1} scratched (timeline sync)`);
@@ -1795,8 +1813,7 @@ export function rescratchUpcoming() {
     }
     if (!state.isLiveUpdate()) return;
     queuedPatternIdx = nextPatIdx;
-    api.savePattern(
-        scratchSlot.group, scratchSlot.pattern, scratchSlot.side, pat,
+    api.savePatternAt(scratchSlot, pat,
     ).then(() => {
         queuedDeviceTiming = queuedTiming;
         setStatus(`Re-scratched P${nextPatIdx + 1}`);

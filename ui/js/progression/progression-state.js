@@ -58,6 +58,8 @@ let timeline = [1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4];
 let group = 1;
 let patternNum = 1;
 let side = 'A';
+let deviceFamily = 'td3';
+let b1Slot = 1;
 let bpm = parseFloat(sessionStorage.getItem('td3_bpm')) || ENV_BPM;
 let gatePercent = readGatePercent();
 // `MIDI_DEVICE_CHANNEL` is the startup default; a value chosen from the
@@ -246,6 +248,8 @@ export function getTimelineLength() { return timeline.length; }
 export function getGroup() { return group; }
 export function getPatternNum() { return patternNum; }
 export function getSide() { return side; }
+export function getDeviceFamily() { return deviceFamily; }
+export function getB1Slot() { return b1Slot; }
 export function getBpm() { return bpm; }
 export function getGatePercent() { return gatePercent; }
 export function getMidiChannel() { return midiChannel; }
@@ -342,6 +346,18 @@ export function setTimelineLength(n) {
 export function setGroup(g) { group = g; notify(); }
 export function setPatternNum(p) { patternNum = p; notify(); }
 export function setSide(s) { side = s; notify(); }
+export function setDeviceFamily(f) {
+    const next = f === 'b1' ? 'b1' : 'td3';
+    if (next === deviceFamily) return;
+    deviceFamily = next;
+    notify();
+}
+export function setB1Slot(n) {
+    if (!Number.isInteger(n) || n < 1 || n > 128) return;
+    if (n === b1Slot) return;
+    b1Slot = n;
+    notify();
+}
 export function setBpm(b) {
     const numeric = typeof b === 'number' ? b : parseFloat(b);
     const safe = Number.isFinite(numeric) ? numeric : 120;

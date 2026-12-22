@@ -187,6 +187,7 @@ fn template_only_yields_template_defaults() {
 #[test]
 fn web_midi_runtime_uses_resolved_midi_names() {
     let midi = MidiRuntime {
+        device_family: crate::device_protocol::DeviceFamily::Td3,
         input_port_name: "Exact TD-3 In".to_string(),
         output_port_name: "Exact TD-3 Out".to_string(),
         request_timeout: std::time::Duration::from_millis(2222),
@@ -195,7 +196,7 @@ fn web_midi_runtime_uses_resolved_midi_names() {
         device_channel: 1,
     };
 
-    let runtime = midi_runtime_config_from_resolved(&midi);
+    let runtime = midi_runtime_config_from_resolved(&midi, 127);
 
     assert_eq!(runtime.input_port_name, "Exact TD-3 In");
     assert_eq!(runtime.output_port_name, "Exact TD-3 Out");

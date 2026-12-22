@@ -22,6 +22,7 @@
 
 import { toast } from '../bank/bank-toast.js';
 import { openPushToTd3Modal } from '../shared/push-to-td3-modal.js';
+import { deviceName } from '../shared/device-name.js';
 
 /**
  * Compute the 4 target slots for the push operation.
@@ -94,7 +95,7 @@ export function openPushModal({ state, scratch, api, setStatus }) {
     const patterns = [0, 1, 2, 3].map((i) => state.getPattern(i));
 
     openPushToTd3Modal({
-        title: 'Push 4 patterns to TD-3',
+        title: `Push 4 patterns to ${deviceName()}`,
         introText:
             'This will overwrite the following 4 device slots with the current '
             + 'progression patterns (P1 → first target, P2 → second, etc.):',

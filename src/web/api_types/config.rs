@@ -24,6 +24,7 @@ pub struct EnvSectionInfo {
 ///
 /// - `"string"`
 /// - `"integer"` with `min`, `max`
+/// - `"decimal"` with `min`, `max`, accepting fractions between them
 /// - `"bool"`
 /// - `"enum"`    with `options`
 /// - `"scaleId"`
@@ -91,7 +92,12 @@ pub struct ScratchPatternResponse {
     pub patgroup: u8,
     pub pattern: u8,
     pub side: String,
+    /// Label of the scratch target in use: `G1-P1A` or `B1-128`.
     pub label: String,
+    /// Configured device family, `td3` or `b1`.
+    pub device_family: String,
+    /// Donner B1 scratch slot 1..=128, meaningful when `device_family` is `b1`.
+    pub b1_slot: u16,
 }
 
 // ---------------------------------------------------------------------------

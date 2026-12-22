@@ -68,8 +68,15 @@
 
 mod audition_runner;
 pub(crate) mod cutoff_lane;
+pub(crate) mod profile;
+pub(crate) mod pulse_log;
 mod runner;
 mod timing;
+
+pub(crate) use profile::ratio_pulse_offset_micros;
+#[cfg(test)]
+pub(crate) use profile::ratio_tick_period_micros;
+pub use profile::{ClockProfile, ClockRatio};
 
 #[allow(unused_imports)]
 pub use runner::tick_interval;
@@ -79,12 +86,14 @@ pub use runner::{
     ClockStartMonitor, PPQN,
 };
 
-#[cfg(test)]
-pub(crate) use audition_runner::prepare_morph_schedule;
 pub(crate) use audition_runner::prepare_morph_schedule_with_lanes;
 #[cfg(test)]
 pub(crate) use audition_runner::prepare_schedule_with_gate;
 pub(crate) use audition_runner::prepare_schedule_with_lanes;
+#[cfg(test)]
+pub(crate) use audition_runner::{
+    prepare_morph_schedule, prepare_morph_schedule_with_trim_ppb, prepare_schedule_with_trim_ppb,
+};
 #[allow(unused_imports)]
 pub use audition_runner::{
     prepare_schedule, AuditionApplyMode, AuditionRunner, AuditionSchedule, AuditionUpdateAck,
@@ -98,8 +107,8 @@ pub(crate) use audition_runner::{
 
 #[cfg(test)]
 pub(crate) use audition_runner::{
-    coalescing_rejects_stale_without_losing_valid, cycle_timing_at_now,
-    deadline_drain_observes_queued_update, flush_raw_sends_for_test,
+    accumulated_cycle_span_micros, coalescing_rejects_stale_without_losing_valid,
+    cycle_timing_at_now, deadline_drain_observes_queued_update, flush_raw_sends_for_test,
     reject_closed_command_for_test, reject_closed_raw_send_for_test, remaining_start_delay,
     scale_cycle_phase, schedule_update_timing, AuditionTransitionTestHarness,
 };
@@ -108,6 +117,6 @@ pub(crate) use audition_runner::{send_due_events_until_update_boundary, DueEvent
 
 #[cfg(test)]
 pub(crate) use runner::{
-    next_tick_deadline, queued_send_rejection, wait_for_scheduled_start, ClockPulseTestHarness,
-    ClockStartTestHarness,
+    pulse_deadline, pulse_offset_micros, queued_send_rejection, trimmed_pulse_offset_micros,
+    wait_for_scheduled_start, ClockPulseTestHarness, ClockStartTestHarness,
 };

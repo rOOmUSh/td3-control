@@ -1,7 +1,10 @@
 // Device bank backup and restore.
 //
-// On MIDI connect: automatically dump all 64 patterns (G1-4, P1-8, A/B)
-// into IndexedDB. Restore writes them all back to the device.
+// On MIDI connect to a TD-3: automatically dump all 64 patterns (G1-4,
+// P1-8, A/B) into IndexedDB. Restore writes them all back to the device.
+// A Donner B1 is backed up natively by the server at startup (all 128
+// slots plus settings as a zip); the browser store is not used for it,
+// and a stored TD-3 backup never counts as a B1 backup.
 
 import { api } from './api.js';
 import * as history from './history.js';
@@ -25,6 +28,7 @@ export function init(statusFn, backupDoneFn) {
  * @param {string} firmware - firmware version for tagging the backup
  */
 export async function backupDevice(firmware) {
+    const family = 'td3';
     const patterns = [];
     let errors = 0;
 
@@ -55,7 +59,7 @@ export async function backupDevice(firmware) {
     }
 
     try {
-        await history.storeBackup(patterns, firmware);
+        await history.storeBackup(patterns, firmware, family);
         setStatus(`Device bank stored successfully (${patterns.length} patterns)`);
         onBackupDone(true);
     } catch (err) {
@@ -65,13 +69,20 @@ export async function backupDevice(firmware) {
 }
 
 /**
- * Ensure a backup exists. If no backup is stored in IndexedDB, read all
- * 64 patterns from the device and store them. Safe to call on every page
- * load - skips if a backup already exists.
+ * Ensure a backup exists. If no TD-3 backup is stored in IndexedDB, read
+ * all 64 patterns from the device and store them. Safe to call on every
+ * page load - skips if a backup already exists. A Donner B1 session skips
+ * the browser backup: its native backup is written by the server before
+ * the UI starts.
  * @param {string} firmware - firmware version for tagging
+ * @param {string} [family] - 'td3' (default) or 'b1'
  */
-export async function ensureBackup(firmware) {
-    const exists = await history.hasBackup();
+export async function ensureBackup(firmware, family) {
+    if (family === 'b1') {
+        setStatus('Donner B1: native 128-slot backup written by the server at startup');
+        return;
+    }
+    const exists = await history.hasBackup('td3');
     if (exists) return;
     await backupDevice(firmware);
 }
@@ -81,7 +92,7 @@ export async function ensureBackup(firmware) {
  * Writes all 64 patterns back sequentially.
  */
 export async function restoreDevice() {
-    const backup = await history.getLatestBackup();
+    const backup = await history.getLatestBackup('td3');
     if (!backup) {
         setStatus('No backup found');
         return;

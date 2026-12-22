@@ -15,7 +15,13 @@
 # 1. MIDI & DEVICE CONNECTION
 # -----------------------------------------------------------------------------
 
-# Substring used to identify the TD-3 MIDI input/output ports.
+# Hardware family behind the MIDI ports: td3 (Behringer TD-3 / TD-3-MO) or
+# b1 (Donner B1). Selects the SysEx protocol, pattern codec, addresses, and
+# capabilities. Missing key means td3.
+MIDI_DEVICE_FAMILY="td3"
+
+# Substring used to identify the device MIDI input/output ports.
+# The TD-3 reports "TD-3"; the Donner B1 reports "DONNER B1".
 # Substring match is used unless MIDI_STRICT_NAME_MATCH is set to 1.
 MIDI_PORT_SUBSTRING="TD-3"
 
@@ -38,6 +44,48 @@ MIDI_RETRIES=0
 # and drives the device sequencer with channel-less MIDI realtime messages.
 MIDI_DEVICE_CHANNEL=1
 
+# Playback rate correction in parts per million, positive to run faster.
+# 0 emits the exact musical rate and is the right value until measured.
+#
+# Fractions are kept: 50.73 is a different setting from 51. At 120 BPM one
+# whole part per million is 3.6 milliseconds per hour, so rounding a
+# measurement to an integer throws most of it away.
+#
+# The clock that times playback and the audio clock that records it are
+# separate crystals. They disagree by tens of parts per million, so a
+# recording creeps against its own grid even when the timing arithmetic is
+# perfect.
+#
+# The value belongs to the audio interface it was measured on. Measure it
+# again after changing the interface.
+CLOCK_TRIM_PPM=0
+
+# Advisory name of the audio input CLOCK_TRIM_PPM was measured against.
+# It helps the launcher spot a changed interface but does not gate the
+# one global correction. Written by the launcher.
+CLOCK_TRIM_DEVICE=""
+
+# Diagnostic. Records when the LIVE clock handed each pulse to the MIDI
+# port, into pulse-log-<start time>.tsv beside the program.
+#
+# Times are the performance counter, which is the same timeline an audio
+# clock measurement reports against, so the two files line up without
+# either knowing about the other.
+#
+# What it records is the moment the port accepted the byte, not the
+# moment the byte left the machine: USB and driver buffering sit outside
+# it. That is why the log is compared against a recording of what was
+# actually played rather than trusted on its own.
+#
+# The clock thread only pushes an entry to a queue. The file is written
+# by a separate thread, so playback is not waiting on a disk.
+CLOCK_PULSE_LOG=0
+
+# How many pulses pass between entries. There are 24 pulses to a quarter
+# note, so 24 records one entry per beat and 96 one per bar. Every pulse
+# at 120 BPM is 48 entries a second, four million in a day.
+CLOCK_PULSE_LOG_EVERY=24
+
 
 # -----------------------------------------------------------------------------
 # 2. WEB UI & SERVER SETTINGS
@@ -54,6 +102,10 @@ WEB_BIND="127.0.0.1"
 # "Audition" features. This pattern WILL BE OVERWRITTEN during operation.
 # Format: G<1-4>P<1-8><A/B>, with or without dash (G1-P2A and G1P2A both work).
 UI_SCRATCH_PATTERN="G1-P1A"
+
+# Donner B1 scratch slot, human number 1-128, used only when
+# MIDI_DEVICE_FAMILY=b1. This slot WILL BE OVERWRITTEN during operation.
+UI_B1_SCRATCH_SLOT=128
 
 # If 1, the web UI will attempt to auto-connect to the TD-3 on page load.
 UI_AUTO_CONNECT_TO_MIDI=1

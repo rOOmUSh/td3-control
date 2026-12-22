@@ -16,6 +16,7 @@ import { toast } from './bank-toast.js';
 import { getBankBpm, setBankBpm, subscribeBpm } from './bank-play.js';
 import { applyState } from '../shared/class-state.js';
 import { deviceLabelWithFirmware } from '../shared/device-label.js';
+import { deviceName, noteDeviceStatus } from '../shared/device-name.js';
 
 // HTML bank.html owns the structural classes on #btn-midi, its icon,
 // and #midi-label. This module only swaps the state-dependent subset
@@ -66,10 +67,11 @@ function wireMidi(btnMidi, midiLabel) {
                 toast('MIDI disconnected', 'info');
             } else {
                 const res = await bankApi.midiConnect();
+                noteDeviceStatus({ ...res, connected: true });
                 _connected = true;
                 paintConnection(btnMidi, midiLabel, true);
                 const label = res.product_name
-                    ? `Connected: ${deviceLabelWithFirmware(res.product_name, res.firmware)}`
+                    ? `Connected: ${deviceLabelWithFirmware(res.product_name, res.firmware, res.device_family)}`
                     : 'MIDI connected';
                 toast(label, 'success');
             }
@@ -83,6 +85,7 @@ function wireMidi(btnMidi, midiLabel) {
     const refresh = async () => {
         try {
             const res = await bankApi.midiStatus();
+            noteDeviceStatus(res);
             const next = !!res.connected;
             if (next !== _connected) {
                 _connected = next;
@@ -134,11 +137,11 @@ function paintConnection(btn, label, isConnected) {
     if (isConnected) {
         icon.textContent = 'sync';
         label.textContent = 'CONNECTED';
-        btn.title = 'Disconnect from TD-3';
+        btn.title = `Disconnect from ${deviceName()}`;
     } else {
         icon.textContent = 'sync_problem';
         label.textContent = 'DISCONNECTED';
-        btn.title = 'Connect to TD-3';
+        btn.title = `Connect to ${deviceName()}`;
     }
 }
 

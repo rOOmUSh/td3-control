@@ -22,5 +22,7 @@ pub use options::{MidiExportOptions, MidiSlideMode};
 pub use timeline::StepLanes;
 pub(crate) use timeline::FILTER_CUTOFF_CC;
 #[allow(unused_imports)]
-pub(crate) use timeline::{build_timeline, build_timeline_with_gate, build_timeline_with_lanes};
+pub(crate) use timeline::{
+    build_timeline, build_timeline_with_gate, build_timeline_with_lanes, MIN_NOTE_GAP_US,
+};
 pub use writer::export;

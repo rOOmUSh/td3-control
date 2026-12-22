@@ -1,5 +1,5 @@
-//! P8.3 - Property/fuzz-style robustness tests.
-//! P8.4 - Round-trip invariant matrix.
+//! Property/fuzz-style robustness tests.
+//! Round-trip invariant matrix.
 //!
 //! Tests parser resilience against malformed input and verifies
 //! that all format conversion chains preserve pattern semantics.
@@ -87,7 +87,7 @@ fn varied_pattern() -> Pattern {
 }
 
 // ===========================================================================
-// P8.3: SysEx decode robustness
+// SysEx decode robustness
 // ===========================================================================
 
 #[test]
@@ -153,7 +153,7 @@ fn sysex_extra_trailing_bytes_rejected() {
 }
 
 // ===========================================================================
-// P8.3: Steps DSL additional parser robustness
+// Steps DSL additional parser robustness
 // ===========================================================================
 
 #[test]
@@ -183,7 +183,7 @@ fn steps_garbage_between_header_and_rows() {
 }
 
 // ===========================================================================
-// P8.3: Steps DSL parser robustness
+// Steps DSL parser robustness
 // ===========================================================================
 
 #[test]
@@ -224,7 +224,7 @@ fn steps_note_with_hash_not_comment() {
 }
 
 // ===========================================================================
-// P8.3: JSON parser robustness
+// JSON parser robustness
 // ===========================================================================
 
 #[test]
@@ -248,7 +248,7 @@ fn json_array_input() {
 }
 
 // ===========================================================================
-// P8.3: TOML parser robustness
+// TOML parser robustness
 // ===========================================================================
 
 #[test]
@@ -262,7 +262,7 @@ fn toml_valid_toml_wrong_structure() {
 }
 
 // ===========================================================================
-// P8.3: SYX file import robustness
+// SYX file import robustness
 // ===========================================================================
 
 #[test]
@@ -289,7 +289,7 @@ fn syx_wrong_start_byte() {
 }
 
 // ===========================================================================
-// P8.4: Round-trip invariant matrix
+// Round-trip invariant matrix
 // ===========================================================================
 //
 // Invariant definitions:

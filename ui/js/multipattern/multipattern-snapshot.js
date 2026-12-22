@@ -28,6 +28,7 @@ import { orderedSlots } from '../shared/slot-targets.js';
 import { slotFor } from '../shared/slot-targets.js';
 import { openModal } from '../bank/bank-modal.js';
 import { openPushToTd3Modal } from '../shared/push-to-td3-modal.js';
+import { deviceName } from '../shared/device-name.js';
 
 /**
  * Convert a frontend slot label like "G1P1A" to the backend's dashed form
@@ -155,7 +156,7 @@ export function openOverflowPushFlow(opts) {
 
     const p1 = document.createElement('p');
     p1.textContent =
-        `You have 64 patterns; the TD-3 can only hold 63 (one slot is scratch). `
+        `You have 64 patterns; the ${deviceName()} can only hold 63 (one slot is scratch). `
         + `Before pushing, all 64 patterns will be saved to a bank snapshot so `
         + `P64 isn't lost.`;
     body.appendChild(p1);
@@ -169,7 +170,7 @@ export function openOverflowPushFlow(opts) {
 
     const p3 = document.createElement('p');
     p3.innerHTML =
-        `<strong>Step 2.</strong> Push patterns 1-63 to the TD-3 (P64 stays in the snapshot only).`;
+        `<strong>Step 2.</strong> Push patterns 1-63 to the ${escapeHtml(deviceName())} (P64 stays in the snapshot only).`;
     body.appendChild(p3);
 
     const warn = document.createElement('p');
@@ -202,7 +203,7 @@ export function openOverflowPushFlow(opts) {
             // Chain straight into the standard push modal for the 63 device
             // writes. Its CONFIRM drives savePattern for each target.
             openPushToTd3Modal({
-                title: `Push 63 of 64 patterns to TD-3 (P64 snapshot-only)`,
+                title: `Push 63 of 64 patterns to ${deviceName()} (P64 snapshot-only)`,
                 introText:
                     `Snapshot '${finalName}' saved. Now overwrite the following 63 device slot(s) `
                     + `with P1-P63. P64 is preserved in the snapshot only and will NOT be written:`,

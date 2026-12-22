@@ -30,6 +30,8 @@ import * as deviceBackup from './device-backup.js';
 import { resolveLiveUpdateTargetIndex } from './multipattern/live-update-target.js';
 import * as tripletMorphSend from './multipattern/triplet-morph-send.js';
 import { api } from './api.js';
+import { targetFromScratchResponse } from './shared/device-target.js';
+import { noteDeviceStatus } from './shared/device-name.js';
 import { bankApi } from './bank/bank-api.js';
 import { promptModal } from './bank/bank-modal.js';
 import { subscribeControlQueue } from './shared/add-to-control.js';
@@ -199,9 +201,7 @@ async function saveLivePatternNow(statusPrefix = 'Live sent') {
         active_steps: pat.active_steps,
         triplet: pat.triplet,
     };
-    await api.savePattern(
-        scratch.group, scratch.pattern, scratch.side,
-        pat,
+    await api.savePatternAt(scratch, pat,
     );
     transport.noteLiveScratchPatternQueued(patIdx, sentTiming);
     // The same pattern keeps its phase, so its lane switches at once; a
@@ -1059,16 +1059,16 @@ try {
     scratch.pattern = s.pattern;
     scratch.side = s.side;
     scratch.label = s.label;
+    // Family-aware target: a TD-3 keeps the tuple above; a Donner B1 adds
+    // its slot number. Every scratch write goes through savePatternAt.
+    Object.assign(scratch, targetFromScratchResponse(s));
+    noteDeviceStatus({ device_family: scratch.family });
+    state.setDeviceFamily(scratch.family);
     const scratchEl = document.getElementById('scratch-label');
     if (scratchEl) scratchEl.textContent = 'SCRATCH ' + s.label;
     // Mirror into state so card badges + slotFor(idx) pick the scratch slot
     // up without reaching back into this module (see multipattern-row.js).
-    state.setScratchSlot({
-        group: scratch.group,
-        pattern: scratch.pattern,
-        side: scratch.side,
-        label: scratch.label,
-    });
+    state.setScratchSlot({ ...scratch });
 } catch (err) {
     setStatus('Failed to fetch scratch pattern: ' + err.message);
 }
@@ -1105,6 +1105,8 @@ multipatternDeviceIo.init({ state, api, setStatus });
 
 selectors.init(state);
 selectors.setScratch(scratch.group, scratch.pattern, scratch.side);
+selectors.setFamily(scratch.family);
+state.onChange(() => selectors.setFamily(state.getDeviceFamily()));
 multipatternTimeline.init();
 // An incoming morph TRIPLET press has to run the same projection the sender
 // ran, and that lives here on the top toolbar.
@@ -1115,9 +1117,7 @@ deviceBackup.init(setStatus, showBackupStatus);
 midiStatus.init(state, setStatus, async () => {
     // Mode switch: send current pattern to scratch slot so play starts correctly
     try {
-        await api.savePattern(
-            scratch.group, scratch.pattern, scratch.side,
-            state.getPattern()
+        await api.savePatternAt(scratch, state.getPattern()
         );
         setStatus('Pattern sent to ' + scratch.label);
     } catch (err) {

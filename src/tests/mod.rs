@@ -1,5 +1,10 @@
+// Step loops use the step index both to read the pattern and to name the
+// failing step in the assertion message.
+#![allow(clippy::needless_range_loop)]
+
 mod app_env_tests;
 mod app_tests;
+mod audio_clock_tests;
 mod audition_channel_tests;
 mod audition_tests;
 mod audition_transition_tests;
@@ -11,14 +16,24 @@ mod bank_import_tests;
 mod bank_inventory_tests;
 mod browser_tests;
 mod cli_tests;
+mod clock_profile_tests;
 mod clock_sync_tests;
+mod clock_trim_tests;
 mod config_http_tests;
 mod config_precedence_tests;
 mod config_storage_tests;
 mod control_queue_tests;
 mod device_capabilities_tests;
 mod device_control_tests;
+mod device_family_config_tests;
 mod device_integration_test;
+mod device_target_tests;
+mod donner_backup_tests;
+mod donner_body_tests;
+mod donner_convert_tests;
+mod donner_exchange_tests;
+mod donner_fixtures;
+mod donner_frame_tests;
 mod embedded_ui_tests;
 mod env_config_http_tests;
 mod env_runtime_wiring_tests;
@@ -27,9 +42,11 @@ mod env_writer_tests;
 mod fixtures;
 mod folder_picker_tests;
 mod format_tests;
+mod gate_guard_tests;
 mod golden_tests;
 mod instance_guard_tests;
 mod launcher_child_args_tests;
+mod launcher_device_detection_tests;
 mod launcher_device_options_tests;
 mod launcher_icon_tests;
 mod launcher_persist_tests;
@@ -49,6 +66,7 @@ mod pat_tests;
 mod pattern_export_http_tests;
 mod pattern_tests;
 mod protocol_tests;
+mod pulse_log_tests;
 mod rbs_tests;
 mod remote_sync_tests;
 mod robustness_tests;

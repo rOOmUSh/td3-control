@@ -57,8 +57,66 @@ pub(crate) fn parse_u8_range(key: &str, value: &str, min: u8, max: u8) -> Result
     Ok(n)
 }
 
+pub(super) fn parse_u16_range(key: &str, value: &str, min: u16, max: u16) -> Result<u16, Td3Error> {
+    let n = parse_u16(key, value)?;
+    if n < min || n > max {
+        return Err(config_range_error(key, &n.to_string(), min, max));
+    }
+    Ok(n)
+}
+
+/// Parse a device family label: `td3` or `b1`, quotes optional.
+pub(super) fn parse_device_family(
+    key: &str,
+    value: &str,
+) -> Result<crate::device_protocol::DeviceFamily, Td3Error> {
+    let raw = strip_quotes(value.trim());
+    crate::device_protocol::DeviceFamily::parse(raw)
+        .map_err(|_| config_value_error(key, "must be td3 or b1", value))
+}
+
 pub(super) fn parse_u32_range(key: &str, value: &str, min: u32, max: u32) -> Result<u32, Td3Error> {
     let n = parse_u32(key, value)?;
+    if n < min || n > max {
+        return Err(config_range_error(key, &n.to_string(), min, max));
+    }
+    Ok(n)
+}
+
+/// Read a rate correction written in parts per million and return it in
+/// parts per billion.
+///
+/// The setting is written in ppm because that is the unit the number is
+/// measured and talked about in, but whole ppm is too coarse to hold a
+/// measurement: one ppm is 3.6 milliseconds per hour.
+/// Fractions are therefore accepted and kept, `51` and `50.73` being
+/// different settings.
+pub(super) fn parse_ppm_as_ppb(key: &str, value: &str) -> Result<i32, Td3Error> {
+    let ppm: f64 = value
+        .trim()
+        .parse()
+        .map_err(|_| config_value_error(key, "must be a number in parts per million", value))?;
+    if !ppm.is_finite() {
+        return Err(config_value_error(key, "must be a finite number", value));
+    }
+    let limit = f64::from(crate::clock_trim::MAX_TRIM_PPM);
+    if ppm < -limit || ppm > limit {
+        return Err(config_range_error(
+            key,
+            value.trim(),
+            -crate::clock_trim::MAX_TRIM_PPM,
+            crate::clock_trim::MAX_TRIM_PPM,
+        ));
+    }
+    Ok(crate::clock_trim::ppm_to_ppb(ppm))
+}
+
+#[allow(dead_code)]
+pub(super) fn parse_i32_range(key: &str, value: &str, min: i32, max: i32) -> Result<i32, Td3Error> {
+    let n = value
+        .trim()
+        .parse::<i32>()
+        .map_err(|_| config_value_error(key, "must be an integer", value))?;
     if n < min || n > max {
         return Err(config_range_error(key, &n.to_string(), min, max));
     }

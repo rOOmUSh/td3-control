@@ -6,8 +6,9 @@ use super::keys::KNOWN_KEYS;
 use super::model::AppEnv;
 use super::normalize_scale_id;
 use super::values::{
-    cfg_err, parse_bool, parse_i8, parse_slide_mode, parse_u16, parse_u32, parse_u32_range,
-    parse_u64, parse_u8_range, strip_quotes,
+    cfg_err, parse_bool, parse_device_family, parse_i8, parse_ppm_as_ppb, parse_slide_mode,
+    parse_u16, parse_u16_range, parse_u32, parse_u32_range, parse_u64, parse_u8_range,
+    strip_quotes,
 };
 
 pub(super) fn parse_env(
@@ -35,6 +36,7 @@ pub(super) fn parse_env(
     };
 
     let env = AppEnv {
+        midi_device_family: parse_device_family("MIDI_DEVICE_FAMILY", get("MIDI_DEVICE_FAMILY")?)?,
         midi_port_substring: get("MIDI_PORT_SUBSTRING")?.to_owned(),
         midi_strict_name_match: parse_bool(
             "MIDI_STRICT_NAME_MATCH",
@@ -48,10 +50,24 @@ pub(super) fn parse_env(
             1,
             16,
         )?,
+        // Bounded well beyond any real crystal. A commodity oscillator
+        // lands inside 100 ppm; anything past 1000 is a typo, not a
+        // measurement, and would be audible as a wrong tempo.
+        clock_trim_ppb: parse_ppm_as_ppb("CLOCK_TRIM_PPM", get("CLOCK_TRIM_PPM")?)?,
+        clock_trim_device: strip_quotes(get("CLOCK_TRIM_DEVICE")?.trim()).to_owned(),
+        clock_pulse_log: parse_bool("CLOCK_PULSE_LOG", get("CLOCK_PULSE_LOG")?)?,
+        clock_pulse_log_every: parse_u64("CLOCK_PULSE_LOG_EVERY", get("CLOCK_PULSE_LOG_EVERY")?)?
+            .clamp(1, 10_000),
 
         web_port: parse_u16("WEB_PORT", get("WEB_PORT")?)?,
         web_bind: get("WEB_BIND")?.to_owned(),
         ui_scratch_pattern: get("UI_SCRATCH_PATTERN")?.to_owned(),
+        ui_b1_scratch_slot: parse_u16_range(
+            "UI_B1_SCRATCH_SLOT",
+            get("UI_B1_SCRATCH_SLOT")?,
+            1,
+            128,
+        )?,
         ui_auto_connect_to_midi: parse_bool(
             "UI_AUTO_CONNECT_TO_MIDI",
             get("UI_AUTO_CONNECT_TO_MIDI")?,

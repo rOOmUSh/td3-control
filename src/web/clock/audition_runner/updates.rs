@@ -4,7 +4,7 @@ use super::commands::{
     AuditionApplyMode, AuditionScheduleUpdate, AuditionUpdateAck, AuditionUpdateAcknowledgements,
 };
 use super::midi_events::{next_event_index, DispatchLedger};
-use super::schedule::AuditionSchedule;
+use super::schedule::{AuditionSchedule, CyclePeriodAccumulator};
 
 /// Minimum lead time, in microseconds, an undispatched replacement event
 /// must keep ahead of the current cycle phase before an in-place morph
@@ -58,6 +58,7 @@ pub(super) fn morph_update_disposition(
 pub(super) fn apply_schedule_update_now(
     schedule: &mut AuditionSchedule,
     cycle_period: &mut Duration,
+    cycle_accumulator: &mut CyclePeriodAccumulator,
     epoch: &mut Instant,
     next_event: &mut usize,
     updated: AuditionScheduleUpdate,
@@ -74,6 +75,7 @@ pub(super) fn apply_schedule_update_now(
     apply_schedule_update_at_phase(
         schedule,
         cycle_period,
+        cycle_accumulator,
         epoch,
         next_event,
         updated,
@@ -97,6 +99,7 @@ pub(super) fn current_cycle_phase_us(epoch: Instant, cycle_period: Duration) -> 
 pub(super) fn apply_schedule_update_at_phase(
     schedule: &mut AuditionSchedule,
     cycle_period: &mut Duration,
+    cycle_accumulator: &mut CyclePeriodAccumulator,
     epoch: &mut Instant,
     next_event: &mut usize,
     updated: AuditionScheduleUpdate,
@@ -106,7 +109,13 @@ pub(super) fn apply_schedule_update_at_phase(
 ) {
     let old_cycle_us = cycle_period.as_micros().max(1).min(u64::MAX as u128) as u64;
     let cycle_us = updated.schedule.cycle_period_us.max(1);
-    if cycle_us == old_cycle_us {
+    let preserves_exact_period = cycle_accumulator.matches(&updated.schedule);
+    let applied_cycle_us = if preserves_exact_period {
+        old_cycle_us
+    } else {
+        cycle_us
+    };
+    if preserves_exact_period {
         // Equal cycle length preserves phase: the cycle epoch MUST NOT
         // move. Re-deriving it from the wall clock at install time
         // would fold scheduler and dispatch latency into the grid and
@@ -117,7 +126,7 @@ pub(super) fn apply_schedule_update_at_phase(
         // Real tempo change: re-anchor the epoch so the normalized
         // phase carries over into the new cycle length.
         let scaled_phase_us = scale_cycle_phase(phase_us, old_cycle_us, cycle_us);
-        *cycle_period = Duration::from_micros(cycle_us);
+        *cycle_period = cycle_accumulator.reset(&updated.schedule);
         *epoch = now
             .checked_sub(Duration::from_micros(scaled_phase_us))
             .unwrap_or(now);
@@ -129,13 +138,13 @@ pub(super) fn apply_schedule_update_at_phase(
         .saturating_duration_since(*epoch)
         .as_micros()
         .min(u64::MAX as u128) as u64
-        % cycle_us;
+        % applied_cycle_us;
     let acknowledgement = schedule_update_timing(
         acknowledgements.centibpm(),
         schedule_generation,
         crate::web::start_schedule::current_epoch_micros(),
         applied_phase_micros,
-        cycle_us,
+        applied_cycle_us,
         AuditionApplyMode::CurrentCycleFuture,
     );
     acknowledgements.send(acknowledgement);
@@ -144,13 +153,14 @@ pub(super) fn apply_schedule_update_at_phase(
 pub(super) fn install_schedule_at_cycle_boundary(
     schedule: &mut AuditionSchedule,
     cycle_period: &mut Duration,
+    cycle_accumulator: &mut CyclePeriodAccumulator,
     epoch: &mut Instant,
     next_event: &mut usize,
     updated: AuditionScheduleUpdate,
     cycle_end: Instant,
 ) -> (AuditionUpdateAcknowledgements, u64) {
-    let cycle_us = updated.schedule.cycle_period_us.max(1);
-    *cycle_period = Duration::from_micros(cycle_us);
+    *cycle_period = cycle_accumulator.reset(&updated.schedule);
+    let cycle_us = cycle_period.as_micros().min(u64::MAX as u128) as u64;
     *epoch = cycle_end;
     *next_event = 0;
     (updated.install(schedule), cycle_us)

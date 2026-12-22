@@ -60,6 +60,15 @@ pub(crate) const GATE_COMPENSATION_PEAK_DEN: i128 = 100;
 /// point and back down to nothing at the endpoint.
 pub(crate) const GATE_COMPENSATION_PEAK_PERCENT: i128 = 70;
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct IntermediateScheduleOptions {
+    pub(super) centibpm: u32,
+    pub(super) gate_percent: u32,
+    pub(super) amount: MorphAmount,
+    pub(super) channel: u8,
+    pub(super) trim_ppb: i32,
+}
+
 /// Gate fraction the intermediate builder releases at, with the sweep's
 /// gate compensation folded in.
 ///
@@ -115,13 +124,19 @@ struct PendingEvent {
 pub(super) fn build_intermediate_schedule(
     phrase: &SourcePhrase,
     plan: &TripletMorphPlan,
-    centibpm: u32,
-    gate_percent: u32,
     lanes: StepLanes,
-    amount: MorphAmount,
-    channel: u8,
+    options: IntermediateScheduleOptions,
 ) -> Result<AuditionSchedule, Td3Error> {
-    let cycle_period_us = pos_to_us(Rat::int(plan.beat_count() as i128), centibpm)?;
+    let IntermediateScheduleOptions {
+        centibpm,
+        gate_percent,
+        amount,
+        channel,
+        trim_ppb,
+    } = options;
+    let untrimmed_cycle_us = untrimmed_pos_to_us(Rat::int(plan.beat_count() as i128), centibpm)?;
+    let cycle_period_exact = crate::clock_trim::corrected_micros_ppb(untrimmed_cycle_us, trim_ppb);
+    let cycle_period_us = cycle_period_exact.micros();
     let gate_for_step = |step: usize| -> Result<Rat, Td3Error> {
         let percent = match lanes.gates {
             Some(gates) => gates.get(step).copied().unwrap_or(gate_percent),
@@ -133,16 +148,18 @@ pub(super) fn build_intermediate_schedule(
     let slide_overlap =
         Rat::new(SLIDE_OVERLAP_NUM, SLIDE_OVERLAP_DEN).ok_or(MorphPlanError::TimingOverflow)?;
 
-    let retired = collision_retirements(phrase, plan, centibpm, amount, cycle_period_us)?;
+    let retired = collision_retirements(phrase, plan, centibpm, amount, cycle_period_us, trim_ppb)?;
     let losers = loser_steps(plan);
-    let absorbed = absorbed_onsets(phrase, plan, centibpm, amount, &retired)?;
+    let absorbed = absorbed_onsets(phrase, plan, centibpm, amount, &retired, trim_ppb)?;
     let adopted_onset = |step: usize| {
         absorbed
             .iter()
             .find(|(winner, _)| *winner == step)
             .map(|(_, onset)| *onset)
     };
-    let next_onsets = next_surviving_onsets(phrase, plan, centibpm, amount, &retired, &absorbed)?;
+    let next_onsets = next_surviving_onsets(
+        phrase, plan, centibpm, amount, &retired, &absorbed, trim_ppb,
+    )?;
 
     let mut events: Vec<PendingEvent> = Vec::new();
     // Sounding pitch and owning attack step while a connected slide
@@ -164,7 +181,7 @@ pub(super) fn build_intermediate_schedule(
             }
             let onset_us = match adopted_onset(cell) {
                 Some(adopted) => adopted,
-                None => pos_to_us(warp(plan, cell, amount)?, centibpm)?,
+                None => pos_to_us(warp(plan, cell, amount)?, centibpm, trim_ppb)?,
             };
             if onset_us >= cycle_period_us {
                 continue;
@@ -211,7 +228,7 @@ pub(super) fn build_intermediate_schedule(
         // own warped position, so `onset_pos` stays the glide reference.
         let onset_us = match adopted_onset(attack.step) {
             Some(adopted) => adopted,
-            None => pos_to_us(onset_pos, centibpm)?,
+            None => pos_to_us(onset_pos, centibpm, trim_ppb)?,
         };
         if onset_us >= cycle_period_us {
             return Err(MorphPlanError::EventOutsideCycle.into());
@@ -234,8 +251,8 @@ pub(super) fn build_intermediate_schedule(
                         role: MorphEventRole::NoteOn,
                     },
                 });
-                let tail_us =
-                    pos_to_us(onset_pos.add(slide_overlap), centibpm)?.min(cycle_period_us);
+                let tail_us = pos_to_us(onset_pos.add(slide_overlap), centibpm, trim_ppb)?
+                    .min(cycle_period_us);
                 events.push(PendingEvent {
                     offset_us: tail_us,
                     order: ORDER_SLIDE_NOTE_OFF,
@@ -295,7 +312,7 @@ pub(super) fn build_intermediate_schedule(
             let gate = gate_for_step(attack.step)?;
             cell_start.add(gate.mul(cell_end.sub(cell_start)))
         };
-        let release_us = pos_to_us(off_pos, centibpm)?;
+        let release_us = pos_to_us(off_pos, centibpm, trim_ppb)?;
         let mut off_us = if holds_to_next_attack {
             held_release_us(release_us, next_onsets[index], amount)
         } else {
@@ -348,6 +365,7 @@ pub(super) fn build_intermediate_schedule(
             })
             .collect(),
         cycle_period_us,
+        cycle_period_exact,
         channel,
     })
 }
@@ -418,6 +436,7 @@ fn absorbed_onsets(
     centibpm: u32,
     amount: MorphAmount,
     retired: &[bool],
+    trim_ppb: i32,
 ) -> Result<Vec<(usize, u64)>, Td3Error> {
     let mut adopted = Vec::new();
     for (index, attack) in phrase.attacks.iter().enumerate() {
@@ -434,8 +453,8 @@ fn absorbed_onsets(
         {
             continue;
         }
-        let loser_onset = pos_to_us(warp(plan, attack.step, amount)?, centibpm)?;
-        let winner_onset = pos_to_us(warp(plan, winner, amount)?, centibpm)?;
+        let loser_onset = pos_to_us(warp(plan, attack.step, amount)?, centibpm, trim_ppb)?;
+        let winner_onset = pos_to_us(warp(plan, winner, amount)?, centibpm, trim_ppb)?;
         // Only ever pull an attack earlier, into the hole ahead of it.
         if loser_onset < winner_onset {
             adopted.push((winner, loser_onset));
@@ -455,9 +474,10 @@ fn next_surviving_onsets(
     amount: MorphAmount,
     retired: &[bool],
     absorbed: &[(usize, u64)],
+    trim_ppb: i32,
 ) -> Result<Vec<u64>, Td3Error> {
     let count = phrase.attacks.len();
-    let cycle_period_us = pos_to_us(Rat::int(plan.beat_count() as i128), centibpm)?;
+    let cycle_period_us = pos_to_us(Rat::int(plan.beat_count() as i128), centibpm, trim_ppb)?;
     let mut onsets: Vec<u64> = Vec::with_capacity(count);
     for attack in &phrase.attacks {
         // An absorbed winner is measured where it actually sounds, so a
@@ -468,7 +488,11 @@ fn next_surviving_onsets(
             .map(|(_, onset)| *onset);
         match adopted {
             Some(onset) => onsets.push(onset),
-            None => onsets.push(pos_to_us(warp(plan, attack.step, amount)?, centibpm)?),
+            None => onsets.push(pos_to_us(
+                warp(plan, attack.step, amount)?,
+                centibpm,
+                trim_ppb,
+            )?),
         }
     }
     let mut next = vec![cycle_period_us; count];
@@ -500,6 +524,7 @@ fn collision_retirements(
     centibpm: u32,
     amount: MorphAmount,
     cycle_period_us: u64,
+    trim_ppb: i32,
 ) -> Result<Vec<bool>, Td3Error> {
     let count = phrase.attacks.len();
     let mut retired = vec![false; count];
@@ -509,7 +534,11 @@ fn collision_retirements(
 
     let mut onsets: Vec<u64> = Vec::with_capacity(count);
     for attack in &phrase.attacks {
-        onsets.push(pos_to_us(warp(plan, attack.step, amount)?, centibpm)?);
+        onsets.push(pos_to_us(
+            warp(plan, attack.step, amount)?,
+            centibpm,
+            trim_ppb,
+        )?);
     }
 
     let losers: Vec<usize> = plan.beats.iter().map(|beat| beat.loser).collect();
@@ -543,11 +572,20 @@ fn warp(plan: &TripletMorphPlan, step: usize, amount: MorphAmount) -> Result<Rat
         .ok_or_else(|| Td3Error::Midi(format!("morph warp: source step {} out of range", step)))
 }
 
-/// Convert an exact rational bar position, in beats, to a microsecond
-/// offset at `centibpm`. One beat is 6_000_000_000 / centibpm
-/// microseconds; the single truncating division here matches the
-/// legacy tick conversion's rounding style.
-pub(super) fn pos_to_us(pos: Rat, centibpm: u32) -> Result<u64, Td3Error> {
+/// Convert an exact rational bar position into a corrected wall-clock
+/// deadline using one captured trim value.
+fn pos_to_us(pos: Rat, centibpm: u32, trim_ppb: i32) -> Result<u64, Td3Error> {
+    Ok(crate::clock_trim::apply_ppb(
+        untrimmed_pos_to_us(pos, centibpm)?,
+        trim_ppb,
+    ))
+}
+
+/// Convert an exact rational bar position, in beats, to musical
+/// microseconds at `centibpm`. The single truncating division matches
+/// the legacy tick conversion's rounding style. This value becomes a
+/// deadline only after `pos_to_us` applies clock trim.
+fn untrimmed_pos_to_us(pos: Rat, centibpm: u32) -> Result<u64, Td3Error> {
     if pos.is_negative() {
         return Err(MorphPlanError::EventOutsideCycle.into());
     }

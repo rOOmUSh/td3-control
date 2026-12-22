@@ -7,8 +7,9 @@ use crate::web::api_types::{
     BpmRequest, TransportResponse, TransportWrapPulseRequest, TransportWrapPulseResponse,
 };
 use crate::web::clock::{
-    next_tick_deadline, pattern_wrap_pulses, queued_send_rejection, wait_for_scheduled_start,
-    ClockPulseTestHarness, ClockStartTestHarness,
+    pattern_wrap_pulses, pulse_deadline, pulse_offset_micros, queued_send_rejection,
+    trimmed_pulse_offset_micros, wait_for_scheduled_start, ClockPulseTestHarness,
+    ClockStartTestHarness,
 };
 
 #[test]
@@ -220,16 +221,123 @@ fn stopping_releases_pending_pulse_and_tempo_waiters() {
 
 #[test]
 fn changed_tempo_schedules_a_full_period_after_the_previous_tick() {
-    let base = Instant::now();
-    let scheduled = base + Duration::from_millis(20);
-    let sent = base + Duration::from_millis(21);
+    // A tempo change re-anchors on the tick just sent, so the next pulse
+    // lands one complete new period later rather than a compressed one.
+    // Stated against the scheduled period rather than a literal, so the
+    // property holds whatever rate trim is in force.
+    let sent = Instant::now() + Duration::from_millis(21);
+    let changed = pulse_deadline(sent, 7, 8, 25_000);
+    let one_period = Duration::from_micros(trimmed_pulse_offset_micros(1, 25_000));
 
-    let changed = next_tick_deadline(scheduled, sent, 10_000, true);
-    let stable = next_tick_deadline(scheduled, sent, 20_000, false);
-
-    assert_eq!(changed, sent + Duration::from_millis(10));
+    assert_eq!(changed, sent + one_period);
     assert!(changed > sent);
-    assert_eq!(stable, scheduled + Duration::from_millis(20));
+    // centibpm 25_000 is 250_000_000 / 25_000 = 10_000 us untrimmed.
+    assert_eq!(pulse_offset_micros(1, 25_000), 10_000);
+}
+
+#[test]
+fn stable_tempo_deadlines_stay_locked_to_the_anchor() {
+    // Every deadline is measured from the anchor, so only the distance
+    // from the anchor pulse matters, not where in the run it sits.
+    // Stated without literals so the property holds under any rate trim;
+    // the exact untrimmed arithmetic is asserted separately.
+    let anchor = Instant::now();
+
+    assert_eq!(
+        pulse_deadline(anchor, 100, 105, 12_500),
+        pulse_deadline(anchor, 0, 5, 12_500),
+        "an anchor set partway through measures from its own pulse"
+    );
+    assert_eq!(
+        pulse_deadline(anchor, 7, 7, 12_500),
+        anchor,
+        "the anchor pulse fires at the anchor"
+    );
+    assert!(pulse_deadline(anchor, 0, 5, 12_500) > pulse_deadline(anchor, 0, 1, 12_500));
+
+    // centibpm 12_500 is exactly 20_000 us per pulse untrimmed.
+    assert_eq!(pulse_offset_micros(1, 12_500), 20_000);
+    assert_eq!(pulse_offset_micros(5, 12_500), 100_000);
+}
+
+#[test]
+fn the_clock_trim_scales_the_grid_without_touching_the_musical_value() {
+    // The trim exists because the host clock and the audio interface
+    // that records it are separate oscillators. It shifts the emitted
+    // rate only; anything reasoning about pattern timing keeps the exact
+    // musical value. Passes whether the trim is set or zero.
+    let pulses = 48_000; // ten minutes at 120 BPM
+    let musical = pulse_offset_micros(pulses, 12_000) as f64;
+    let emitted = trimmed_pulse_offset_micros(pulses, 12_000) as f64;
+    let applied_ppm = (musical / emitted - 1.0) * 1e6;
+
+    assert!(
+        (applied_ppm - crate::clock_trim::trim_ppm()).abs() < 0.5,
+        "trim applied {:.2} ppm, configured {} ppm",
+        applied_ppm,
+        crate::clock_trim::trim_ppm()
+    );
+    assert_eq!(
+        pulse_offset_micros(48, 12_000),
+        1_000_000,
+        "the musical value stays exact regardless of the trim"
+    );
+}
+
+#[test]
+fn a_fractional_pulse_period_does_not_accumulate() {
+    // 120 BPM is 20833.333 us per pulse. Stepping a deadline by the
+    // truncated 20833 loses 0.333 us every tick, which is 16 ppm and
+    // grows without bound. Deriving each deadline from the anchor keeps
+    // the whole span within a microsecond of exact however long it runs.
+    const CENTIBPM: u32 = 12_000;
+    // 24 pulses per quarter, 120 quarters per minute, 60 minutes.
+    const ONE_HOUR_PULSES: u64 = 24 * 120 * 60;
+
+    for pulses in [1u64, 24, 2_880, ONE_HOUR_PULSES] {
+        let exact_us = pulses as f64 * 250_000_000.0 / f64::from(CENTIBPM);
+        let offset_us = pulse_offset_micros(pulses, CENTIBPM) as f64;
+        assert!(
+            exact_us - offset_us < 1.0,
+            "{} pulses drifted {:.3} us from exact",
+            pulses,
+            exact_us - offset_us
+        );
+    }
+
+    // The hour is exact here, and the old stepping would have lost 57.6
+    // ms of it.
+    assert_eq!(
+        pulse_offset_micros(ONE_HOUR_PULSES, CENTIBPM),
+        3_600_000_000,
+        "one hour at 120 BPM is exactly 3600 s"
+    );
+    let stepped_us = 20_833u64 * ONE_HOUR_PULSES;
+    assert_eq!(
+        pulse_offset_micros(ONE_HOUR_PULSES, CENTIBPM) - stepped_us,
+        57_600,
+        "the truncated period would have run 57.6 ms fast over an hour"
+    );
+}
+
+#[test]
+fn pulse_offset_is_exact_at_every_tempo_the_app_accepts() {
+    // The truncation this replaced was tempo dependent, reaching 64 ppm
+    // at 180 and 240 BPM while vanishing at 100, 125, 160 and 200. The
+    // anchored offset holds sub-microsecond across the whole range.
+    for centibpm in [
+        2_000u32, 11_000, 12_000, 13_000, 17_400, 18_000, 24_000, 30_000,
+    ] {
+        let pulses: u64 = 24 * 60 * 10; // ten minutes of quarters at 24 ppqn
+        let exact_us = pulses as f64 * 250_000_000.0 / f64::from(centibpm);
+        let offset_us = pulse_offset_micros(pulses, centibpm) as f64;
+        assert!(
+            exact_us - offset_us < 1.0,
+            "centibpm {} drifted {:.3} us",
+            centibpm,
+            exact_us - offset_us
+        );
+    }
 }
 
 #[test]

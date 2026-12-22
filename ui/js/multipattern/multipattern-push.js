@@ -14,9 +14,10 @@
 // The modal + write loop live in `shared/push-to-td3-modal.js`; this module
 // is pure glue: state → targets → shared modal.
 
-import { slotFor } from '../shared/slot-targets.js';
+import { slotFor, slotForFamily } from '../shared/slot-targets.js';
 import { openPushToTd3Modal } from '../shared/push-to-td3-modal.js';
 import { openOverflowPushFlow } from './multipattern-snapshot.js';
+import { deviceName, onDeviceNameChange } from '../shared/device-name.js';
 
 /**
  * Pure: build the target list for pushing N patterns, using the canonical
@@ -35,11 +36,13 @@ import { openOverflowPushFlow } from './multipattern-snapshot.js';
  * @param {'ALTERNATE'|'SERIAL'} mode
  * @param {{group:number, pattern:number, side:'A'|'B'}|null} [startSlot]
  */
-export function buildPushTargets(n, scratch, mode, startSlot) {
+export function buildPushTargets(n, scratch, mode, startSlot, family = 'td3') {
     if (!Number.isInteger(n) || n < 0) return { targets: null, error: 'bad-n' };
     const out = [];
     for (let i = 0; i < n; i++) {
-        const t = slotFor(i, scratch, mode, startSlot);
+        const t = family === 'b1'
+            ? slotForFamily('b1', i, scratch, mode, startSlot)
+            : slotFor(i, scratch, mode, startSlot);
         if (!t) return { targets: null, error: 'overflow' };
         out.push(t);
     }
@@ -62,8 +65,11 @@ export function init({ state, api, bankApi, setStatus }) {
         const connected = state.isConnected();
         const scratch = state.getScratchSlot();
 
+        const family = state.getDeviceFamily ? state.getDeviceFamily() : 'td3';
         let disabled = false;
-        let title = 'Push every UI pattern to TD-3 in the canonical A/B order';
+        let title = family === 'b1'
+            ? `Push every UI pattern to the ${deviceName()} starting at the sidebar slot`
+            : `Push every UI pattern to ${deviceName()} in the canonical A/B order`;
 
         if (!connected) {
             disabled = true;
@@ -80,12 +86,12 @@ export function init({ state, api, bankApi, setStatus }) {
             // button rather than truncating or looping.
             disabled = true;
             title = 'Too many patterns - trim to 64 or fewer';
-        } else if (n === 64) {
+        } else if (n === 64 && family !== 'b1') {
             // Hands off to the overflow snapshot flow
             // (bank snapshot all 64 + device push of 63 non-scratch slots).
             // Kept enabled; the Continue modal explains the two-step
             // behaviour and lets the user cancel before anything writes.
-            title = 'Push 63 to TD-3 and save all 64 to an overflow snapshot';
+            title = `Push 63 to ${deviceName()} and save all 64 to an overflow snapshot`;
         }
 
         btn.disabled = disabled;
@@ -94,12 +100,15 @@ export function init({ state, api, bankApi, setStatus }) {
         btn.classList.toggle('cursor-not-allowed', disabled);
     }
 
+    onDeviceNameChange(() => updateChrome());
+
     btn.addEventListener('click', () => {
         if (btn.disabled) return;
 
+        const family = state.getDeviceFamily ? state.getDeviceFamily() : 'td3';
         const scratch = state.getScratchSlot();
         const mode = state.getAbMode();
-        const startSlot = state.getSelectedSlot();
+        const startSlot = family === 'b1' ? state.getSelectedTarget() : state.getSelectedSlot();
         const patterns = state.getPatterns();
         const n = patterns.length;
 
@@ -110,8 +119,9 @@ export function init({ state, api, bankApi, setStatus }) {
         if (!scratch)             { setStatus('Scratch slot not yet known');   return; }
         if (n > 64)               { setStatus('Too many patterns - trim to 64 or fewer'); return; }
 
-        // N=64 → overflow flow: snapshot all 64, then device-push 63.
-        if (n === 64) {
+        // N=64 → overflow flow: snapshot all 64, then device-push 63. A
+        // Donner B1 has 128 slots, so 64 patterns fit without overflow.
+        if (n === 64 && family !== 'b1') {
             if (!bankApi) {
                 setStatus('Overflow aborted: bank API not wired');
                 return;
@@ -124,14 +134,14 @@ export function init({ state, api, bankApi, setStatus }) {
         // only when a slot is missing (idx=63 with scratch present) - we
         // already gated n<64 above, so any error here is a bug and should
         // fail loud rather than quietly skip a pattern.
-        const { targets, error } = buildPushTargets(n, scratch, mode, startSlot);
+        const { targets, error } = buildPushTargets(n, scratch, mode, startSlot, family);
         if (error || !targets) {
             setStatus(`Push aborted: ${error || 'no targets'}`);
             return;
         }
 
         openPushToTd3Modal({
-            title: `Push ${n} pattern${n === 1 ? '' : 's'} to TD-3`,
+            title: `Push ${n} pattern${n === 1 ? '' : 's'} to ${deviceName()}`,
             introText:
                 `This will overwrite the following ${n} device slot${n === 1 ? '' : 's'} `
                 + 'with every UI pattern (P1 → first target, P2 → second, etc.):',

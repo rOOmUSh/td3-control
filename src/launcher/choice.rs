@@ -2,12 +2,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use super::child_args::LauncherMidiChoice;
+use super::child_args::{LauncherDeviceChoice, LauncherMidiChoice};
 
 /// Result returned to the caller once the launcher window closes.
 #[derive(Debug, Clone)]
 pub struct LauncherChoice {
-    pub scratch: String,
+    pub device: LauncherDeviceChoice,
     pub persist: bool,
     pub midi: LauncherMidiChoice,
     pub web_port: u16,

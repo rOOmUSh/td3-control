@@ -25,14 +25,31 @@ pub async fn transport_start(
     stop_clock(&state).await;
     stop_audition(&state).await;
 
+    // The clock geometry follows the connected family and the triplet
+    // flag of the pattern in the scratch slot. A Donner B1 must be on USB
+    // clock before the first pulse; the switch is verified by readback.
+    let profile = {
+        let mut guard = state.midi.session.lock().await;
+        let session = guard
+            .as_mut()
+            .ok_or(AppError::BadRequest("not connected".into()))?;
+        let triplet = req.triplet.unwrap_or(false);
+        if session.family == crate::device_protocol::DeviceFamily::DonnerB1 {
+            let timeout = state.midi.runtime.timeout;
+            tokio::task::block_in_place(|| super::b1_live::ensure_usb_clock(session, timeout))?;
+        }
+        clock::ClockProfile::new(session.family, triplet)
+    };
+
     let scheduled_start_epoch_ms = start_epoch_micros / 1_000;
     let transport_id = next_transport_id(&state);
-    let start_snapshot = start_clock_transport(
+    let start_snapshot = start_clock_transport_with_profile(
         &state,
         centibpm,
         scheduled_start_epoch_ms,
         transport_id,
         start_delay,
+        profile,
     )
     .await?;
     let started_at_epoch_ms = start_snapshot.epoch_micros / 1_000;
@@ -168,14 +185,17 @@ pub async fn transport_wrap_pulse(
         )));
     }
 
-    let (centibpm, started_at_epoch_ms, transport_id, pulse_monitor) =
+    let (centibpm, started_at_epoch_ms, transport_id, pulse_monitor, running_profile) =
         current_transport_sync(&state).await?;
     if transport_id != req.transport_id {
         return Err(AppError::BadRequest("stale transport sync request".into()));
     }
+    // Physical pulses per cycle follow the running family; the request
+    // supplies the pattern geometry (length and triplet flag).
+    let profile = clock::ClockProfile::new(running_profile.family, req.triplet);
 
     if let (Some(anchor_pulse_index), Some(monitor)) = (req.anchor_pulse_index, pulse_monitor) {
-        let cycle_pulses = clock::pattern_wrap_pulses(req.active_steps, req.triplet);
+        let cycle_pulses = profile.wrap_pulses(req.active_steps);
         let target_pulse = anchor_pulse_index.saturating_add(cycle_pulses);
         let latest_monitor = monitor.clone();
         let reached = tokio::task::spawn_blocking(move || monitor.wait_for_pulse(target_pulse))
@@ -193,7 +213,7 @@ pub async fn transport_wrap_pulse(
             ));
         };
 
-        let (_, _, latest_transport_id, _) = match current_transport_sync(&state).await {
+        let (_, _, latest_transport_id, _, _) = match current_transport_sync(&state).await {
             Ok(sync) => sync,
             Err(AppError::BadRequest(_)) => {
                 return Ok(transport_wrap_pulse_inactive_response(
@@ -226,14 +246,18 @@ pub async fn transport_wrap_pulse(
     }
 
     let anchor = req.anchor_epoch_ms.max(started_at_epoch_ms);
-    let wrap_duration = clock::pattern_wrap_duration(centibpm, req.active_steps, req.triplet);
-    let wrap_epoch_ms = anchor.saturating_add(wrap_duration.as_millis() as u64);
+    let wrap_micros = clock::ratio_pulse_offset_micros(
+        profile.wrap_pulses(req.active_steps),
+        centibpm,
+        profile.ratio(),
+    );
+    let wrap_epoch_ms = anchor.saturating_add(wrap_micros / 1_000);
     let now = current_epoch_millis();
     if wrap_epoch_ms > now {
         tokio::time::sleep(Duration::from_millis(wrap_epoch_ms - now)).await;
     }
 
-    let (_, _, latest_transport_id, _) = match current_transport_sync(&state).await {
+    let (_, _, latest_transport_id, _, _) = match current_transport_sync(&state).await {
         Ok(sync) => sync,
         Err(AppError::BadRequest(_)) => {
             return Ok(transport_wrap_pulse_inactive_response(
@@ -298,9 +322,15 @@ pub(crate) fn next_transport_id(state: &Arc<AppState>) -> u64 {
         .fetch_add(1, Ordering::AcqRel)
 }
 
-async fn current_transport_sync(
-    state: &Arc<AppState>,
-) -> Result<(u32, u64, u64, Option<clock::ClockPulseMonitor>), AppError> {
+type TransportSync = (
+    u32,
+    u64,
+    u64,
+    Option<clock::ClockPulseMonitor>,
+    clock::ClockProfile,
+);
+
+async fn current_transport_sync(state: &Arc<AppState>) -> Result<TransportSync, AppError> {
     let clock_guard = state.playback.clock.lock().await;
     let clock = clock_guard
         .as_ref()
@@ -313,6 +343,7 @@ async fn current_transport_sync(
         clock.started_at_epoch_ms,
         clock.transport_id,
         clock.runner.as_ref().map(|runner| runner.pulse_monitor()),
+        clock.profile,
     ))
 }
 
@@ -587,6 +618,26 @@ pub(crate) async fn disconnect_midi_session(state: &Arc<AppState>) -> bool {
     stop_clock_inner(state).await;
     stop_audition_inner(state).await;
     let mut session_guard = state.midi.session.lock().await;
+    if let Some(session) = session_guard.as_mut() {
+        // A B1 session that switched the device to USB clock for LIVE
+        // puts the connect-time value back before the ports close. A
+        // failure is logged, not hidden: the device keeps USB clock.
+        let timeout = state.midi.runtime.timeout;
+        let restored =
+            tokio::task::block_in_place(|| super::b1_live::restore_clock_source(session, timeout));
+        match restored {
+            Ok(true) => log::info!("B1 clock source restored on disconnect"),
+            Ok(false) => {}
+            Err(err) => log::warn!("B1 clock source not restored on disconnect: {}", err),
+        }
+        let restored =
+            tokio::task::block_in_place(|| super::b1_live::restore_multi_trigger(session, timeout));
+        match restored {
+            Ok(true) => log::info!("B1 multi trigger restored on disconnect"),
+            Ok(false) => {}
+            Err(err) => log::warn!("B1 multi trigger not restored on disconnect: {}", err),
+        }
+    }
     session_guard.take().is_some()
 }
 
@@ -630,6 +681,32 @@ where
     }
 }
 
+/// Hand the clock thread a timing-only lane for the pattern about to play
+/// from the scratch slot. Backend-started LIVE playback (row preview, Bank
+/// audition) has no browser lane push, and without a current lane the
+/// tracker would apply a later geometry change at once instead of at the
+/// device's cycle boundary.
+pub(crate) fn seed_timing_lane(
+    state: &Arc<AppState>,
+    active_steps: u8,
+    profile: clock::ClockProfile,
+) {
+    use crate::web::clock::cutoff_lane::{CutoffLane, LaneRequest};
+    let request = LaneRequest {
+        lane: Some(CutoffLane {
+            values: None,
+            active_steps: active_steps.clamp(1, 16),
+            profile,
+            channel: state.midi.runtime.device_channel,
+        }),
+        at_cycle_boundary: false,
+    };
+    match state.playback.cutoff_lane.lock() {
+        Ok(mut slot) => *slot = Some(request),
+        Err(poisoned) => *poisoned.into_inner() = Some(request),
+    }
+}
+
 /// Take the session's `MidiOutputConnection`, hand it to a fresh
 /// clock runner, and return the runner. On success the session's
 /// `out_conn` is `None` until `stop_clock` puts it back.
@@ -637,6 +714,7 @@ async fn spawn_clock_runner(
     state: &Arc<AppState>,
     centibpm: u32,
     start_delay: Duration,
+    ratio: clock::ClockRatio,
 ) -> Result<(clock::ClockRunner, u64), AppError> {
     let (out_conn, session_generation) = {
         let mut guard = state.midi.session.lock().await;
@@ -651,17 +729,22 @@ async fn spawn_clock_runner(
     };
 
     let lane_inbox = Arc::clone(&state.playback.cutoff_lane);
-    let runner =
-        match clock::ClockRunner::spawn_scheduled(out_conn, centibpm, start_delay, lane_inbox) {
-            Ok(runner) => runner,
-            Err(err) => {
-                invalidate_midi_session_generation(state, session_generation).await;
-                return Err(AppError::Midi(Td3Error::Midi(format!(
-                    "{}; MIDI connection closed, reconnect before retrying",
-                    err
-                ))));
-            }
-        };
+    let runner = match clock::ClockRunner::spawn_scheduled_with_ratio(
+        out_conn,
+        centibpm,
+        start_delay,
+        lane_inbox,
+        ratio,
+    ) {
+        Ok(runner) => runner,
+        Err(err) => {
+            invalidate_midi_session_generation(state, session_generation).await;
+            return Err(AppError::Midi(Td3Error::Midi(format!(
+                "{}; MIDI connection closed, reconnect before retrying",
+                err
+            ))));
+        }
+    };
     Ok((runner, session_generation))
 }
 
@@ -669,15 +752,17 @@ async fn spawn_clock_runner(
 /// Clock pulse were accepted by the output connection. Failure cleanup is
 /// scoped to this transport ID so a delayed acknowledgement cannot stop a
 /// newer transport.
-pub(crate) async fn start_clock_transport(
+pub(crate) async fn start_clock_transport_with_profile(
     state: &Arc<AppState>,
     centibpm: u32,
     started_at_epoch_ms: u64,
     transport_id: u64,
     start_delay: Duration,
+    profile: clock::ClockProfile,
 ) -> Result<clock::ClockPulseSnapshot, AppError> {
     let lifecycle = state.playback.midi_owner_lifecycle.lock().await;
-    let (runner, session_generation) = spawn_clock_runner(state, centibpm, start_delay).await?;
+    let (runner, session_generation) =
+        spawn_clock_runner(state, centibpm, start_delay, profile.ratio()).await?;
     let start_monitor = runner.start_monitor();
     let pulse_monitor = runner.pulse_monitor();
 
@@ -688,6 +773,7 @@ pub(crate) async fn start_clock_transport(
         transport_id,
         playing: true,
         runner: Some(runner),
+        profile,
     });
     drop(lifecycle);
 

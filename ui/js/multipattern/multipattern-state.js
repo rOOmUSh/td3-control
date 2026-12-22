@@ -86,6 +86,10 @@ let clipboard = null;
 let group = 1;
 let patternNum = 1;
 let side = 'A';
+// Connected device family ('td3' or 'b1') and the Donner B1 slot picked
+// in the sidebar (1..128). The TD-3 tuple above stays untouched by them.
+let deviceFamily = 'td3';
+let b1Slot = 1;
 let bpm = parseFloat(sessionStorage.getItem('td3_bpm')) || ENV_BPM;
 let gatePercent = readGatePercent();
 // `MIDI_DEVICE_CHANNEL` is the startup default; a value chosen from the
@@ -459,6 +463,15 @@ export function hasClipboard() { return clipboard !== null; }
 export function getGroup() { return group; }
 export function getPatternNum() { return patternNum; }
 export function getSide() { return side; }
+export function getDeviceFamily() { return deviceFamily; }
+export function getB1Slot() { return b1Slot; }
+/** Sidebar-selected device target for the connected family. */
+export function getSelectedTarget() {
+    if (deviceFamily === 'b1') {
+        return { family: 'b1', b1Slot, label: `B1-${String(b1Slot).padStart(3, '0')}` };
+    }
+    return { family: 'td3', group, pattern: patternNum, side, label: `G${group}-P${patternNum}${side}` };
+}
 
 /**
  * Snapshot the sidebar group/pattern/side selector as a slot descriptor -
@@ -587,6 +600,18 @@ export function setTripletBulk(idxList, value) {
 export function setGroup(g) { group = g; notify(); }
 export function setPatternNum(p) { patternNum = p; notify(); }
 export function setSide(s) { side = s; notify(); }
+export function setDeviceFamily(f) {
+    const next = f === 'b1' ? 'b1' : 'td3';
+    if (next === deviceFamily) return;
+    deviceFamily = next;
+    notify(false, true);
+}
+export function setB1Slot(n) {
+    if (!Number.isInteger(n) || n < 1 || n > 128) return;
+    if (n === b1Slot) return;
+    b1Slot = n;
+    notify();
+}
 // Tempo, gate and MIDI channel are session settings that no card is built
 // from: `renderCard` reads none of them. They notify as derived-only so a
 // knob drag does not rebuild the card list, which at 64 patterns is 17,792
@@ -734,11 +759,19 @@ export function setSelectedStep(v) { selectedStep = Math.max(0, Math.min(15, v))
 export function setScratchSlot(s) {
     if (s === null || s === undefined) {
         scratchSlot = null;
+    } else if (typeof s === 'object' && s.family === 'b1'
+        && Number.isInteger(s.b1Slot) && s.b1Slot >= 1 && s.b1Slot <= 128) {
+        scratchSlot = {
+            family: 'b1',
+            b1Slot: s.b1Slot,
+            label: s.label || `B1-${String(s.b1Slot).padStart(3, '0')}`,
+        };
     } else if (typeof s === 'object'
         && Number.isInteger(s.group) && s.group >= 1 && s.group <= 4
         && Number.isInteger(s.pattern) && s.pattern >= 1 && s.pattern <= 8
         && (s.side === 'A' || s.side === 'B')) {
         scratchSlot = {
+            family: 'td3',
             group: s.group,
             pattern: s.pattern,
             side: s.side,

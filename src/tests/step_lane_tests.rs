@@ -32,7 +32,16 @@ fn lane(values: Option<[u8; 16]>, active_steps: u8, triplet: bool) -> CutoffLane
     CutoffLane {
         values,
         active_steps,
-        triplet,
+        profile: crate::web::clock::ClockProfile::td3(triplet),
+        channel: 1,
+    }
+}
+
+fn b1_lane(active_steps: u8, triplet: bool) -> CutoffLane {
+    CutoffLane {
+        values: None,
+        active_steps,
+        profile: crate::web::clock::ClockProfile::b1(triplet),
         channel: 1,
     }
 }
@@ -282,9 +291,10 @@ fn gate_lane_lengthens_and_shortens_individual_notes() {
         .filter(|ev| ev.data.first().map(|b| b & 0xF0) == Some(0x80))
         .map(|ev| ev.tick)
         .collect();
-    // step ticks = 120: step 0 holds a full step, step 1 holds 12 ticks,
-    // steps 2 and 3 keep the pattern gate of 60 ticks.
-    assert_eq!(offs, vec![120, 132, 300, 420]);
+    // step ticks = 120: step 0 asks for a full step and is held to the
+    // 96-tick retrigger ceiling, step 1 holds 12 ticks, steps 2 and 3
+    // keep the pattern gate of 60 ticks.
+    assert_eq!(offs, vec![96, 132, 300, 420]);
 }
 
 #[test]
@@ -719,4 +729,78 @@ async fn step_lane_accepts_a_lane_without_a_session() {
     );
     let (status, text) = post_json("/api/transport/step-lane", body).await;
     assert_eq!(status, StatusCode::OK, "got: {}", text);
+}
+
+// ---------------------------------------------------------------------------
+// Donner B1 wire ratio follows the lane at the cycle boundary
+// ---------------------------------------------------------------------------
+
+#[test]
+fn b1_ratio_change_waits_for_the_cycle_boundary_even_when_immediate() {
+    use crate::web::clock::ClockRatio;
+    let mut tracker = LaneTracker::new();
+    tracker.accept(LaneRequest {
+        lane: Some(b1_lane(16, false)),
+        at_cycle_boundary: false,
+    });
+    tracker.on_pulse(0);
+    assert_eq!(tracker.current_ratio(), Some(ClockRatio::UNITY));
+
+    // Same pattern re-saved as a 12-cell triplet: marked immediate by the
+    // browser, but the ratio may only change where the device wraps.
+    tracker.accept(LaneRequest {
+        lane: Some(b1_lane(12, true)),
+        at_cycle_boundary: false,
+    });
+    for pulse in 1..96 {
+        tracker.on_pulse(pulse);
+        assert_eq!(
+            tracker.current_ratio(),
+            Some(ClockRatio::UNITY),
+            "pulse {pulse}"
+        );
+    }
+    // Pulse 96 starts the next cycle of the 16-cell straight lane.
+    tracker.on_pulse(96);
+    assert_eq!(tracker.current_ratio(), Some(ClockRatio::THREE_QUARTERS));
+    // The triplet lane cycles every 72 physical pulses.
+    for pulse in 97..168 {
+        tracker.on_pulse(pulse);
+        assert_eq!(tracker.current_ratio(), Some(ClockRatio::THREE_QUARTERS));
+    }
+    tracker.accept(LaneRequest {
+        lane: Some(b1_lane(16, false)),
+        at_cycle_boundary: false,
+    });
+    tracker.on_pulse(167);
+    assert_eq!(tracker.current_ratio(), Some(ClockRatio::THREE_QUARTERS));
+    tracker.on_pulse(168);
+    assert_eq!(tracker.current_ratio(), Some(ClockRatio::UNITY));
+}
+
+#[test]
+fn b1_lane_without_a_predecessor_applies_its_ratio_at_once() {
+    use crate::web::clock::ClockRatio;
+    let mut tracker = LaneTracker::new();
+    tracker.accept(LaneRequest {
+        lane: Some(b1_lane(12, true)),
+        at_cycle_boundary: true,
+    });
+    assert_eq!(tracker.current_ratio(), Some(ClockRatio::THREE_QUARTERS));
+}
+
+#[test]
+fn td3_immediate_lane_with_same_ratio_still_applies_at_once() {
+    let mut tracker = LaneTracker::new();
+    tracker.accept(LaneRequest {
+        lane: Some(lane(None, 16, false)),
+        at_cycle_boundary: false,
+    });
+    tracker.on_pulse(0);
+    tracker.accept(LaneRequest {
+        lane: Some(lane(Some(ramp()), 12, true)),
+        at_cycle_boundary: false,
+    });
+    assert_eq!(tracker.current().map(|l| l.active_steps), Some(12));
+    assert_eq!(tracker.current().map(|l| l.pulses_per_step()), Some(8));
 }

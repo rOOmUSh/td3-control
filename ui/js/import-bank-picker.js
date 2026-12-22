@@ -35,6 +35,7 @@ import { api } from './api.js';
 import { buildSnapshotGrid } from './shared/snapshot-grid.js';
 import { envInt } from './td3-env.js';
 import { applyClick, patternsFromSelection } from './import-bank-selection.js';
+import { deviceName } from './shared/device-name.js';
 
 // Default BPM resolved synchronously from window.TD3_CONFIG_ENV (server
 // inlines it into every HTML page; see src/web/static_html.rs).
@@ -273,7 +274,7 @@ function makePreviewPlayButton(slot, hooks) {
         else btn.classList.remove('is-playing');
         btn.title = playing
             ? 'Stop preview'
-            : `Preview ${slot.slot_key} on the TD-3`;
+            : `Preview ${slot.slot_key} on the ${deviceName()}`;
         btn.setAttribute('aria-label', btn.title);
     };
     paint();

@@ -10,6 +10,7 @@ import { renderEmptyPanel } from './bank-empty.js';
 import { bankButton } from './bank-buttons.js';
 import { addItemsToControl } from '../shared/add-to-control.js';
 import { TD3_CHECKBOX } from '../shared/button-classes.js';
+import { deviceName } from '../shared/device-name.js';
 
 export function renderCards(root, { onReload }) {
     root.textContent = '';
@@ -286,7 +287,7 @@ function buildItemDeleteButton(item, { onReload } = {}) {
             message:
                 `Item "${name}" will be deleted from the BANK database.\n\n` +
                 `This removes the item record and its tag links. ` +
-                `Source files and the TD-3 device are not touched.`,
+                `Source files and the ${deviceName()} device are not touched.`,
             okLabel: 'Confirm',
             cancelLabel: 'Cancel',
             danger: true,

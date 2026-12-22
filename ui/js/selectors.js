@@ -54,11 +54,50 @@ export function setScratch(group, pattern, side) {
     updateSideButtons();
 }
 
+/**
+ * Show the selector for the connected family: the G/P/side grid for a
+ * TD-3, the slot number field for a Donner B1. Safe to call repeatedly.
+ */
+export function setFamily(family) {
+    const b1 = family === 'b1';
+    // These containers carry Tailwind display utilities (flex, grid), which
+    // outrank the `hidden` attribute, so visibility is set inline.
+    const show = (el, visible) => {
+        if (!el) return;
+        el.style.display = visible ? '' : 'none';
+        el.hidden = !visible;
+    };
+    show(document.getElementById('b1-slot-row'), b1);
+    for (const id of ['group-buttons', 'pattern-buttons', 'side-buttons']) {
+        show(document.getElementById(id), !b1);
+    }
+    if (b1 && state && typeof state.getB1Slot === 'function') {
+        const input = document.getElementById('b1-slot-input');
+        if (input && document.activeElement !== input) input.value = String(state.getB1Slot());
+    }
+}
+
 export function init(stateModule) {
     state = stateModule;
     initGroupButtons();
     initPatternButtons();
     initSideButtons();
+    initB1SlotInput();
+}
+
+function initB1SlotInput() {
+    const input = document.getElementById('b1-slot-input');
+    if (!input || typeof state.setB1Slot !== 'function') return;
+    const commit = () => {
+        const n = Number.parseInt(input.value, 10);
+        if (Number.isInteger(n) && n >= 1 && n <= 128) {
+            state.setB1Slot(n);
+        } else {
+            input.value = String(state.getB1Slot());
+        }
+    };
+    input.addEventListener('change', commit);
+    input.addEventListener('blur', commit);
 }
 
 function initGroupButtons() {

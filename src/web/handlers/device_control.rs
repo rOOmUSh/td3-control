@@ -91,10 +91,28 @@ pub async fn transport_step_lane(
             Some(out)
         }
     };
+    if values.is_some() {
+        let guard = state.midi.session.lock().await;
+        if let Some(session) = guard.as_ref() {
+            if !session.capabilities.filter_cutoff {
+                return Err(AppError::BadRequest(format!(
+                    "{} does not accept a filter cutoff lane",
+                    session.family.display_name()
+                )));
+            }
+        }
+    }
+    // The lane profile names the connected family so the clock thread
+    // steps the lane at the device's pulses per cell and, for a Donner B1
+    // triplet pattern, runs the wire clock at three quarters from the
+    // cycle boundary where the pattern takes effect.
     let lane = CutoffLane {
         values,
         active_steps: req.active_steps as u8,
-        triplet: req.triplet,
+        profile: crate::web::clock::ClockProfile::new(
+            state.midi.runtime.device_family,
+            req.triplet,
+        ),
         channel,
     };
     let request = LaneRequest {
@@ -150,7 +168,7 @@ async fn send_device_control(state: &Arc<AppState>, bytes: &[u8]) -> Result<(), 
         .as_mut()
         .ok_or(AppError::BadRequest("not connected".into()))?;
 
-    if !supports_device_controls(&session.firmware_version) {
+    if !session.capabilities.device_controls() {
         return Err(AppError::BadRequest(
             "device does not support filter cutoff or pitch bend".into(),
         ));

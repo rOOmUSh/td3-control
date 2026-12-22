@@ -412,7 +412,7 @@ pub fn tick_interval(centibpm: u32) -> Duration {
 #[allow(dead_code)] // used by tests::web_tests
 pub fn pattern_wrap_duration(centibpm: u32, active_steps: u8, triplet: bool) -> Duration {
     let pulse_count = pattern_wrap_pulses(active_steps, triplet);
-    Duration::from_micros(tick_period_micros(centibpm).saturating_mul(pulse_count))
+    Duration::from_micros(pulse_offset_micros(pulse_count, centibpm))
 }
 
 /// MIDI Clock pulses in one pattern cycle. Normal steps consume six pulses;
@@ -437,6 +437,34 @@ pub fn pattern_wrap_pulses(active_steps: u8, triplet: bool) -> u64 {
 fn tick_period_micros(centibpm: u32) -> u64 {
     let centibpm = centibpm.max(1) as u64;
     250_000_000u64 / centibpm
+}
+
+/// Exact microsecond offset of `pulses` MIDI Clock ticks at `centibpm`.
+///
+/// The multiply happens before the divide, so the whole span is rounded
+/// once instead of every tick being rounded and the remainders summed.
+/// One period is rarely a whole number of microseconds: at 120 BPM it is
+/// 20833.333, and stepping a deadline by the truncated 20833 discards
+/// 0.333 us per tick. That is 16 ppm, it accumulates without bound, and
+/// it varies with tempo, reaching 64 ppm at 180 and 240 BPM. Deriving
+/// every deadline from a fixed anchor with this function keeps the
+/// error below one microsecond for the whole run.
+///
+/// `saturating_mul` guards an overflow that needs roughly nineteen years
+/// of continuous playback at 300 BPM to reach.
+pub(crate) fn pulse_offset_micros(pulses: u64, centibpm: u32) -> u64 {
+    let centibpm = u64::from(centibpm.max(1));
+    pulses.saturating_mul(250_000_000u64) / centibpm
+}
+
+/// `pulse_offset_micros` with the configured rate correction applied.
+///
+/// Kept separate so the untrimmed function stays the musical truth for
+/// everything that reasons about pattern position, and only the clock
+/// thread's own deadlines carry the machine correction.
+#[cfg(test)]
+pub(crate) fn trimmed_pulse_offset_micros(pulses: u64, centibpm: u32) -> u64 {
+    crate::clock_trim::apply(pulse_offset_micros(pulses, centibpm))
 }
 
 /// A byte sequence to be sent on the clock thread's output port,
@@ -475,12 +503,16 @@ pub struct ClockRunner {
 
 impl ClockRunner {
     /// Spawn the clock thread and wait for `start_delay` before sending
-    /// MIDI Start. A zero delay starts immediately.
-    pub fn spawn_scheduled(
+    /// MIDI Start. A zero delay starts immediately. The wire tempo is
+    /// `ratio` times the logical tempo: the logical tempo is what
+    /// `set_centibpm` and every snapshot report; only the pulse deadlines
+    /// are scaled.
+    pub fn spawn_scheduled_with_ratio(
         out_conn: midir::MidiOutputConnection,
         initial_centibpm: u32,
         start_delay: Duration,
         lane_inbox: super::cutoff_lane::LaneInbox,
+        ratio: super::profile::ClockRatio,
     ) -> Result<Self, Td3Error> {
         let start_sync = Arc::new(StartSync::new());
         let start_wait_timeout = start_delay.saturating_add(START_ACK_GRACE);
@@ -510,6 +542,7 @@ impl ClockRunner {
                         send_rx,
                         start_delay,
                         lane_inbox,
+                        ratio,
                     );
                     out
                 })
@@ -663,7 +696,11 @@ fn run_clock(
     send_rx: Receiver<SendRequest>,
     start_delay: Duration,
     lane_inbox: super::cutoff_lane::LaneInbox,
+    ratio: super::profile::ClockRatio,
 ) {
+    // Opened once per run. When the setting is off this is None and the
+    // loop below does nothing extra.
+    let pulse_log = super::pulse_log::start_if_enabled();
     let mut lane_tracker = super::cutoff_lane::LaneTracker::new();
     let ClockSignals {
         start_sync,
@@ -712,14 +749,26 @@ fn run_clock(
     // after a successful pulse and schedules the next pulse one complete new
     // period later, preserving musical pulse position without a compressed
     // double tick.
-    let mut next_deadline = Instant::now();
+    // Every deadline is measured from `anchor`, the instant pulse
+    // `anchor_pulse` was meant to fire, rather than from the previous
+    // deadline. Stepping by a period would drop that period's sub-
+    // microsecond remainder on every tick and accumulate it without
+    // bound. The anchor moves only when the grid genuinely restarts: a
+    // tempo change, or falling far enough behind to re-anchor.
+    let mut anchor = Instant::now();
+    let mut anchor_pulse: u64 = 0;
+    let mut next_deadline = anchor;
     let mut pulse_index: u64 = 0;
     let mut current_centibpm = initial_centibpm.max(1);
     let mut current_tempo_revision = 0u64;
-    let mut period_us = tick_period_micros(current_centibpm);
+    // The wire ratio follows the lane in force. It starts at the spawn
+    // ratio and changes only on a pulse where the lane tracker crosses a
+    // cycle boundary into a lane with another ratio.
+    let mut current_ratio = ratio;
+    let mut period_us = super::profile::ratio_tick_period_micros(current_centibpm, current_ratio);
 
     while !stop.load(Ordering::Acquire) {
-        let mut deadline = next_deadline;
+        let deadline = next_deadline;
         let now = Instant::now();
 
         if deadline > now {
@@ -741,8 +790,12 @@ fn run_clock(
         } else if now.saturating_duration_since(deadline).as_micros() as u64 > period_us {
             // Fell more than one full period behind - re-anchor instead
             // of burst-firing the backlog. Burst-firing was exactly
-            // what compressed the clock in the scope trace.
-            deadline = now;
+            // what compressed the clock in the scope trace. Moving the
+            // anchor here restarts the grid from where the clock
+            // actually is, so the dropped backlog is not carried into
+            // every later deadline.
+            anchor = now;
+            anchor_pulse = pulse_index;
         }
         // else: we're late by <1 period - fire immediately, the phase
         // lock tightens over the next few ticks.
@@ -763,6 +816,16 @@ fn run_clock(
                 log::warn!("clock: cutoff lane send failed: {}", e);
             }
         }
+        // A lane that became current on this pulse may carry a new wire
+        // ratio. This pulse still fires on the old schedule; the interval
+        // to the next pulse uses the new one.
+        let ratio_changed = match lane_tracker.current_ratio() {
+            Some(next) if next != current_ratio => {
+                current_ratio = next;
+                true
+            }
+            _ => false,
+        };
 
         if let Err(e) = out.send(&[MIDI_CLOCK]) {
             // Port vanished (device unplugged mid-play), or the driver
@@ -770,6 +833,10 @@ fn run_clock(
             // fresh runner with a new connection.
             log::warn!("clock: tick send failed, stopping: {}", e);
             break;
+        }
+
+        if let Some(log) = &pulse_log {
+            log.record(pulse_index, current_centibpm);
         }
 
         let sent_at = Instant::now();
@@ -784,8 +851,22 @@ fn run_clock(
         let tempo_changed = snapshot.tempo_revision != current_tempo_revision;
         current_centibpm = snapshot.centibpm;
         current_tempo_revision = snapshot.tempo_revision;
-        period_us = tick_period_micros(current_centibpm);
-        next_deadline = next_tick_deadline(deadline, sent_at, period_us, tempo_changed);
+        period_us = super::profile::ratio_tick_period_micros(current_centibpm, current_ratio);
+        if tempo_changed || ratio_changed {
+            // Adopt the new tempo or ratio from the tick just sent, so the
+            // next pulse lands one complete new period later and the
+            // musical pulse position carries over without a compressed
+            // tick.
+            anchor = sent_at;
+            anchor_pulse = pulse_index.saturating_sub(1);
+        }
+        next_deadline = pulse_deadline_ratio(
+            anchor,
+            anchor_pulse,
+            pulse_index,
+            current_centibpm,
+            current_ratio,
+        );
 
         // After the tick, drain any queued SysEx sends until close to
         // the next deadline. Handlers (e.g. pattern save during the
@@ -899,16 +980,27 @@ pub(crate) fn wait_for_scheduled_start(deadline: Instant, stop: &AtomicBool) -> 
     }
 }
 
-pub(crate) fn next_tick_deadline(
-    scheduled_deadline: Instant,
-    sent_at: Instant,
-    period_us: u64,
-    tempo_changed: bool,
+#[cfg(test)]
+pub(crate) fn pulse_deadline(
+    anchor: Instant,
+    anchor_pulse: u64,
+    pulse: u64,
+    centibpm: u32,
 ) -> Instant {
-    let period = Duration::from_micros(period_us);
-    if tempo_changed {
-        sent_at + period
-    } else {
-        scheduled_deadline + period
-    }
+    let elapsed = pulse.saturating_sub(anchor_pulse);
+    anchor + Duration::from_micros(trimmed_pulse_offset_micros(elapsed, centibpm))
+}
+
+/// `pulse_deadline` for a wire tempo of `ratio` times the logical tempo.
+/// Unity ratio reproduces `pulse_deadline` exactly.
+pub(crate) fn pulse_deadline_ratio(
+    anchor: Instant,
+    anchor_pulse: u64,
+    pulse: u64,
+    centibpm: u32,
+    ratio: super::profile::ClockRatio,
+) -> Instant {
+    let elapsed = pulse.saturating_sub(anchor_pulse);
+    let offset = super::profile::ratio_pulse_offset_micros(elapsed, centibpm, ratio);
+    anchor + Duration::from_micros(crate::clock_trim::apply(offset))
 }

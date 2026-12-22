@@ -15,6 +15,7 @@
 import { bankApi } from './bank-api.js';
 import { toast } from './bank-toast.js';
 import { envInt } from '../td3-env.js';
+import { deviceName } from '../shared/device-name.js';
 
 // Audition BPM defaults are sourced from window.TD3_CONFIG_ENV - the
 // inline config block in every served HTML page guarantees uiDefaultBpm
@@ -131,7 +132,7 @@ export function makePlayButton(itemId, opts = {}) {
         const isPlaying = playingId === itemId;
         paintIcon(btn, icon, isPlaying, labelEl);
         btn.setAttribute('aria-label', title || (isPlaying ? 'Stop playback' : 'Play pattern on device'));
-        btn.title = title || (isPlaying ? 'Stop playback on device' : 'Play this pattern on the TD-3');
+        btn.title = title || (isPlaying ? 'Stop playback on device' : `Play this pattern on the ${deviceName()}`);
     };
     applyState(_playingItemId);
 

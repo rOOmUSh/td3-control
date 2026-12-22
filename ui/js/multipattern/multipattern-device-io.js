@@ -32,10 +32,11 @@
 // is no bulk endpoint today. Progress flows through setStatus between
 // reads so the user sees forward motion on slow links.
 
-import { slotFor, orderedSlots } from '../shared/slot-targets.js';
+import { slotFor, orderedSlots, b1OrderedSlots, b1SlotFor, B1_LOAD_ALL_COUNT } from '../shared/slot-targets.js';
 import { openModal } from '../bank/bank-modal.js';
 import { toast } from '../bank/bank-toast.js';
 import { openPushToTd3Modal } from '../shared/push-to-td3-modal.js';
+import { deviceName } from '../shared/device-name.js';
 
 // ---------------------------------------------------------------------------
 // Pure helpers (unit-tested in multipattern-device-io.test.js)
@@ -74,7 +75,7 @@ export function resolveSaveAction(selectionIndexes) {
  * @param {{group,pattern,side,label}|null} scratch
  * @param {'ALTERNATE'|'SERIAL'} mode
  */
-export function buildSaveSelectionTargets(indexes, patterns, scratch, mode) {
+export function buildSaveSelectionTargets(indexes, patterns, scratch, mode, family = 'td3') {
     if (!Array.isArray(indexes) || indexes.length < 2) return { targets: null, patternsToWrite: null, error: 'bad-indexes' };
     if (!Array.isArray(patterns)) return { targets: null, patternsToWrite: null, error: 'bad-patterns' };
     const targets = [];
@@ -83,7 +84,9 @@ export function buildSaveSelectionTargets(indexes, patterns, scratch, mode) {
         if (!Number.isInteger(i) || i < 0 || i >= patterns.length) {
             return { targets: null, patternsToWrite: null, error: 'index-out-of-range' };
         }
-        const t = slotFor(i, scratch, mode);
+        const t = family === 'b1'
+            ? b1SlotFor(i, scratch && scratch.b1Slot, null)
+            : slotFor(i, scratch, mode);
         if (!t) {
             // Overflow (i===63 with scratch present) - SAVE's upper bound
             // is |selection| ≤ N-1 < 64 in practice, but guard anyway so a
@@ -154,13 +157,11 @@ function wireLoad(btn, { state, api, setStatus }) {
         if (!state.isConnected()) { setStatus('Connect MIDI first'); return; }
         if (state.getPatterns().length >= 64) { setStatus('Pattern list at cap - DEL one first'); return; }
 
-        const g = state.getGroup();
-        const p = state.getPatternNum();
-        const s = state.getSide();
+        const target = state.getSelectedTarget();
 
         try {
-            setStatus(`Loading G${g + 1}P${p + 1}${s === 1 ? 'B' : 'A'}…`);
-            const res = await api.loadPattern(g, p, s);
+            setStatus(`Loading ${target.label}…`);
+            const res = await api.loadPatternAt(target);
             const newIdx = state.appendPattern(res.pattern);
             if (newIdx === null) {
                 setStatus('Load failed: could not append (bad pattern or cap)');
@@ -190,10 +191,12 @@ function wireLoadAll(btn, { state, api, setStatus }) {
     btn.addEventListener('click', async () => {
         if (btn.disabled) return;
         if (!state.isConnected()) { setStatus('Connect MIDI first'); return; }
+        const family = state.getDeviceFamily();
         const choice = await openLoadAllConfirm({
             hasNonDefault: state.hasNonDefaultPatterns(),
             currentCount: state.getPatterns().length,
             currentMode: state.getAbMode(),
+            family,
         });
         if (!choice) return; // user cancelled
 
@@ -202,16 +205,18 @@ function wireLoadAll(btn, { state, api, setStatus }) {
         // addresses.
         state.setAbMode(choice.mode);
 
-        setStatus('Loading all 64 patterns…');
-        const loaded = [];
         // Walk the canonical order matching the just-set mode; scratch NOT
-        // excluded on LOAD.
-        const order = orderedSlots(choice.mode);
+        // excluded on LOAD. A Donner B1 holds 128 slots and the UI holds
+        // 64, so its LOAD ALL reads slots 1-64 exactly, never a silent cut.
+        const order = family === 'b1' ? b1OrderedSlots(B1_LOAD_ALL_COUNT) : orderedSlots(choice.mode);
+        const total = order.length;
+        setStatus(`Loading all ${total} patterns…`);
+        const loaded = [];
         for (let i = 0; i < order.length; i++) {
             const s = order[i];
             try {
-                setStatus(`Loading ${i + 1}/64 (${s.label})…`);
-                const res = await api.loadPattern(s.group, s.pattern, s.side);
+                setStatus(`Loading ${i + 1}/${total} (${s.label})…`);
+                const res = await api.loadPatternAt(s);
                 loaded.push(res.pattern);
             } catch (err) {
                 setStatus(`Load aborted at ${s.label}: ${err.message || err}`);
@@ -223,7 +228,11 @@ function wireLoadAll(btn, { state, api, setStatus }) {
             setStatus('Load finished but UI replace failed - patterns may be malformed');
             return;
         }
-        setStatus(`Loaded 64 patterns (${choice.mode === 'ALTERNATE' ? 'A/B alternate' : 'serial'})`);
+        if (family === 'b1') {
+            setStatus(`Loaded ${total} patterns (Donner B1 slots 1-${total} of 128)`);
+        } else {
+            setStatus(`Loaded ${total} patterns (${choice.mode === 'ALTERNATE' ? 'A/B alternate' : 'serial'})`);
+        }
     });
 }
 
@@ -231,13 +240,16 @@ function wireLoadAll(btn, { state, api, setStatus }) {
  * Render the LOAD ALL confirm + A/B mode picker.
  * @returns {Promise<{mode:'ALTERNATE'|'SERIAL'} | null>}
  */
-function openLoadAllConfirm({ hasNonDefault, currentCount, currentMode }) {
+function openLoadAllConfirm({ hasNonDefault, currentCount, currentMode, family }) {
     return new Promise((resolve) => {
+        const b1 = family === 'b1';
         const body = document.createElement('div');
         body.className = 'bank-confirm-body';
 
         const p1 = document.createElement('p');
-        p1.textContent = `Replace all ${currentCount} pattern${currentCount === 1 ? '' : 's'} in the UI with 64 patterns from the device?`;
+        p1.textContent = b1
+            ? `Replace all ${currentCount} pattern${currentCount === 1 ? '' : 's'} in the UI with Donner B1 slots 1-64? The device holds 128 slots; the UI can hold 64, so slots 65-128 are not read.`
+            : `Replace all ${currentCount} pattern${currentCount === 1 ? '' : 's'} in the UI with 64 patterns from the device?`;
         body.appendChild(p1);
 
         if (hasNonDefault) {
@@ -279,10 +291,12 @@ function openLoadAllConfirm({ hasNonDefault, currentCount, currentMode }) {
         const ser = mkRadio('SERIAL', 'As then Bs - G1P1A, G1P2A, …, G4P8A, G1P1B, …', currentMode === 'SERIAL');
         picker.appendChild(alt.row);
         picker.appendChild(ser.row);
-        body.appendChild(picker);
+        if (!b1) body.appendChild(picker);
 
         openModal({
-            title: 'Load all 64 patterns from TD-3',
+            title: b1
+                ? 'Load Donner B1 slots 1-64'
+                : `Load all 64 patterns from ${deviceName()}`,
             body,
             primaryLabel: 'Load all',
             secondaryLabel: 'Cancel',
@@ -332,14 +346,12 @@ function wireSave(btn, { state, api, setStatus }) {
         if (action.kind === 'none') { setStatus('Nothing to save'); return; }
 
         if (action.kind === 'single') {
-            const g = state.getGroup();
-            const p = state.getPatternNum();
-            const s = state.getSide();
+            const target = state.getSelectedTarget();
             const pattern = state.getPattern(action.index);
             if (!pattern) { setStatus(`Save failed: P${action.index + 1} missing`); return; }
             try {
-                setStatus(`Saving P${action.index + 1}…`);
-                const res = await api.savePattern(g, p, s, pattern);
+                setStatus(`Saving P${action.index + 1} → ${target.label}…`);
+                const res = await api.savePatternAt(target, pattern);
                 setStatus(`Saved P${action.index + 1} → ${res.address}`);
                 toast(`Saved P${action.index + 1} → ${res.address}`);
             } catch (err) {
@@ -358,7 +370,7 @@ function wireSave(btn, { state, api, setStatus }) {
         const patterns = state.getPatterns();
 
         const { targets, patternsToWrite, error } = buildSaveSelectionTargets(
-            action.indexes, patterns, scratch, mode,
+            action.indexes, patterns, scratch, mode, state.getDeviceFamily(),
         );
         if (error || !targets) {
             setStatus(`Save aborted: ${error || 'no targets'}`);
@@ -366,7 +378,7 @@ function wireSave(btn, { state, api, setStatus }) {
         }
 
         openPushToTd3Modal({
-            title: `Save ${action.indexes.length} checked patterns to TD-3`,
+            title: `Save ${action.indexes.length} checked patterns to ${deviceName()}`,
             introText:
                 `This will overwrite the following ${action.indexes.length} device slot(s) `
                 + `with the checked patterns (in UI-index order):`,

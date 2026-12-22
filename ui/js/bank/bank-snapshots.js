@@ -35,6 +35,7 @@ import { bankButton } from './bank-buttons.js';
 import { buildSnapshotGrid } from '../shared/snapshot-grid.js';
 import { addItemsToControl } from '../shared/add-to-control.js';
 import { TD3_CHECKBOX } from '../shared/button-classes.js';
+import { deviceName } from '../shared/device-name.js';
 
 export async function render(container, { onRefreshLibrary } = {}) {
     container.textContent = '';
@@ -179,7 +180,7 @@ function buildSnapshotDeleteButton(snap, { onRefreshLibrary } = {}) {
                 message:
                     `Snapshot "${name}" will be deleted from the BANK database.\n\n` +
                     `This removes the snapshot record and its slot mappings. ` +
-                    `Source files and the TD-3 device are not touched.`,
+                    `Source files and the ${deviceName()} device are not touched.`,
                 okLabel: 'Confirm',
                 cancelLabel: 'Cancel',
                 danger: true,

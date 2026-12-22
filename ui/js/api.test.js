@@ -116,5 +116,41 @@ await test('triplet morph plan endpoint posts the canonical pattern', async () =
     assert(requests[0].body.pattern.id === 'plan-source', 'pattern travels in the body');
 });
 
+
+console.log('api device target tests:');
+
+await test('loadPatternAt sends the TD-3 tuple for a td3 target', async () => {
+    await api.loadPatternAt({ family: 'td3', group: 2, pattern: 7, side: 'B', label: 'G2-P7B' });
+    assert(requests.length === 1, 'one request');
+    assert(requests[0].url === '/api/pattern/load', `url ${requests[0].url}`);
+    assert(JSON.stringify(requests[0].body) === JSON.stringify({ patgroup: 2, pattern: 7, side: 'B' }),
+        `body ${JSON.stringify(requests[0].body)}`);
+});
+
+await test('savePatternAt sends b1_slot for a Donner B1 target', async () => {
+    await api.savePatternAt({ family: 'b1', b1Slot: 128, label: 'B1-128' }, { active_steps: 4 });
+    assert(requests[0].url === '/api/pattern/save', `url ${requests[0].url}`);
+    assert(JSON.stringify(requests[0].body) === JSON.stringify({ b1_slot: 128, data: { active_steps: 4 } }),
+        `body ${JSON.stringify(requests[0].body)}`);
+    assert(!('patgroup' in requests[0].body), 'no TD-3 tuple on a B1 save');
+});
+
+await test('savePatternAt keeps legacy tuple objects on the TD-3 wire shape', async () => {
+    await api.savePatternAt({ group: 1, pattern: 1, side: 'A' }, { active_steps: 16 });
+    assert(JSON.stringify(requests[0].body)
+        === JSON.stringify({ patgroup: 1, pattern: 1, side: 'A', data: { active_steps: 16 } }),
+        `body ${JSON.stringify(requests[0].body)}`);
+});
+
+await test('transportStart omits triplet unless given and sends it as a boolean', async () => {
+    await api.transportStart(120);
+    assert(!('triplet' in requests[0].body), 'legacy call has no triplet field');
+    await api.transportStart(120, null, true);
+    assert(requests[1].body.triplet === true, 'triplet true');
+    assert(!('targetEpochMicros' in requests[1].body), 'no target epoch');
+    await api.transportStart(120, 42, 0);
+    assert(requests[2].body.triplet === false && requests[2].body.targetEpochMicros === 42, 'falsey triplet and epoch');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

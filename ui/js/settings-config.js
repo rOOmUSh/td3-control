@@ -166,6 +166,8 @@ function kindHint(field) {
     switch (field.kind) {
         case 'integer':
             return `integer (${field.min}..=${field.max})`;
+        case 'decimal':
+            return `decimal (${field.min}..=${field.max})`;
         case 'bool':
             return 'bool';
         case 'enum':
@@ -214,11 +216,13 @@ function buildInput(field) {
     input.className =
         'w-full bg-surface-container-high text-on-surface rounded-lg px-3 py-2 ' +
         'text-[0.9rem] font-mono border border-outline-variant';
-    if (field.kind === 'integer') {
+    if (field.kind === 'integer' || field.kind === 'decimal') {
         input.type = 'number';
         input.min = String(field.min);
         input.max = String(field.max);
-        input.step = '1';
+        // A decimal field exists because whole units are too coarse for
+        // it, so the spinner must not round the value away.
+        input.step = field.kind === 'decimal' ? 'any' : '1';
     } else {
         input.type = 'text';
     }
@@ -336,7 +340,7 @@ btnSave.addEventListener('click', async () => {
         renderFields();
         pendingEdits.clear();
         updateDirtyIndicator();
-        statusMsg.textContent = 'Saved. Restart the TD-3 utility to apply.';
+        statusMsg.textContent = 'Saved. Restart td3-control to apply.';
     } finally {
         btnSave.disabled = false;
     }
@@ -375,7 +379,7 @@ btnReset.addEventListener('click', async () => {
         pendingEdits.clear();
         updateDirtyIndicator();
         renderFields();
-        statusMsg.textContent = 'Section reset. Restart the TD-3 utility to apply.';
+        statusMsg.textContent = 'Section reset. Restart td3-control to apply.';
     } finally {
         btnReset.disabled = false;
     }

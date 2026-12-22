@@ -1,5 +1,41 @@
 # Changelog
 
+## v1.4.0 - 2026-12-21
+
+### Added
+
+- Donner B1 support. Choose `Donner B1` in the launcher, or set `MIDI_DEVICE_FAMILY=b1`.
+- The B1 uses one slot number, 1 to 128, in place of group, pattern and side. `LOAD ALL` reads slots 1 to 64. `PUSH` can write to all 128 and skips the scratch slot.
+- Every pattern saved to a B1 is read back and compared before the app reports success.
+- Startup writes a backup zip of all 128 B1 slots and the device settings.
+- `LIVE` playback on the B1, including `TRIPLET` changes at the cycle boundary. Select the scratch slot on the B1 itself once.
+- `NO-LIVE` playback on the B1, with slides. The app switches Multi Trigger to `Off Slide` while it needs it and restores the previous value on disconnect.
+- The launcher selects the device by itself when only one compatible device is connected. Picking an input port selects the matching output port, and the other way round.
+- The top bar shows the app version.
+- Messages and tooltips name the connected device.
+- `CLOCK_TRIM_PPM` corrects the playback rate to match the audio interface used for recording. The default is 0, no correction. Set it in `Settings` `CONFIG` or in the launcher under `Playback timing calibration`. The `Measure` button there needs a separate measuring program, which is not part of this release.
+- `CLOCK_PULSE_LOG` writes the time of each `LIVE` MIDI clock pulse to a file. Off by default.
+
+### Fixed
+
+- High `GATE` values no longer make every note start about 22 ms late in `NO-LIVE` playback.
+- The `LIVE` MIDI clock no longer runs fast at tempos where a clock tick is not a whole number of microseconds. At 120 BPM the error was about 58 ms per hour.
+- A `BPM` change made right after pressing play now reaches the device and the `REMOTE` peers. It was lost if playback had not started yet.
+
+### Changed
+
+- `GATE` at `100%` is now the longest note that still lets the next step start on time: 87% of a step at 80 BPM, 80% at 120 BPM, 70% at 180 BPM. Lower values are unchanged.
+
+### Security
+
+- Updated `zip` to 9.10.0, `source-map-js` to 1.3.0 and `postcss-selector-parser` to 6.1.6, which fixes the published advisories for all three. All other dependencies are updated to their current compatible versions.
+
+### Compatibility
+
+- TD-3 patterns, `.steps.txt`, `.syx`, bank packages, saved libraries and exported `.mid` files are unchanged. A configuration file without `MIDI_DEVICE_FAMILY` runs as a TD-3.
+- A Donner B1 slot with ratchets, or with values the editor cannot represent, is reported as unsupported on load and is not modified.
+- `/api/status` and `/api/midi/connect` report the device family and capabilities. Pattern load and save accept `b1_slot` for a B1; TD-3 requests are unchanged.
+
 ## v1.3.1 - 2026-08-24
 
 ### Added

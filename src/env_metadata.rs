@@ -29,6 +29,10 @@ pub enum FieldKind {
     String,
     /// Signed integer clamped to `[min, max]`.
     Integer { min: i64, max: i64 },
+    /// Signed decimal clamped to `[min, max]`. Bounds are whole numbers;
+    /// the value between them need not be. Used where the useful
+    /// resolution is finer than one unit.
+    Decimal { min: i64, max: i64 },
     /// Accepts `0/1/true/false/yes/no` (case-insensitive for load;
     /// the UI always sends `0` or `1`).
     Bool,
@@ -115,10 +119,18 @@ pub fn visibility_for(field: &str) -> Option<(&'static str, &'static str)> {
 pub const FIELDS: &[FieldMeta] = &[
     // --- MIDI & DEVICE ---
     FieldMeta {
+        key: "MIDI_DEVICE_FAMILY",
+        section_id: "midi_device",
+        kind: FieldKind::Enum {
+            options: &["td3", "b1"],
+        },
+        description: "Hardware family behind the MIDI ports: td3 (Behringer TD-3 / TD-3-MO) or b1 (Donner B1). Selects the SysEx protocol, pattern codec, slot addressing, and capabilities.",
+    },
+    FieldMeta {
         key: "MIDI_PORT_SUBSTRING",
         section_id: "midi_device",
         kind: FieldKind::String,
-        description: "Substring used to identify the TD-3 MIDI input/output ports.",
+        description: "Substring used to identify the device MIDI input/output ports. The TD-3 reports TD-3, the Donner B1 reports DONNER B1.",
     },
     FieldMeta {
         key: "MIDI_STRICT_NAME_MATCH",
@@ -144,6 +156,30 @@ pub const FIELDS: &[FieldMeta] = &[
         kind: FieldKind::Integer { min: 1, max: 16 },
         description: "MIDI channel (1-16) the TD-3 listens on. Used by NO-LIVE audition and note preview. LIVE playback is channel-independent.",
     },
+    FieldMeta {
+        key: "CLOCK_TRIM_PPM",
+        section_id: "midi_device",
+        kind: FieldKind::Decimal { min: -1000, max: 1000 },
+        description: "Playback rate correction in parts per million, positive to run faster. 0 emits the exact musical rate. Fractions are honoured: 50.73 is a different setting from 51, and one whole ppm is 3.6 milliseconds per hour. The clock that times playback and the audio clock that records it are separate crystals, so a recording drifts against its own grid even when the timing is arithmetically perfect. This one global correction targets the audio interface it was measured against.",
+    },
+    FieldMeta {
+        key: "CLOCK_TRIM_DEVICE",
+        section_id: "midi_device",
+        kind: FieldKind::String,
+        description: "Advisory name of the audio input CLOCK_TRIM_PPM was measured against. It helps the launcher spot a changed interface but does not gate the global correction. Set by the launcher; leave as is when editing the trim by hand.",
+    },
+    FieldMeta {
+        key: "CLOCK_PULSE_LOG",
+        section_id: "midi_device",
+        kind: FieldKind::Bool,
+        description: "Diagnostic. Records when the LIVE clock handed each pulse to the MIDI port, into pulse-log-<start time>.tsv beside the program. Times are the performance counter, the same timeline an audio measurement uses, so the two files line up. It records when the port accepted the byte, not when the byte left the machine, which is why it is compared with a recording rather than trusted alone. The clock thread only pushes to a queue; the file is written by another thread and playback is unaffected.",
+    },
+    FieldMeta {
+        key: "CLOCK_PULSE_LOG_EVERY",
+        section_id: "midi_device",
+        kind: FieldKind::Integer { min: 1, max: 10_000 },
+        description: "How many pulses pass between recorded entries when CLOCK_PULSE_LOG is on. There are 24 pulses to a quarter note, so 24 records one entry per beat and 96 one per bar. Every pulse at 120 BPM is 48 entries a second, which is four million a day.",
+    },
 
     // --- WEB SERVER ---
     FieldMeta {
@@ -163,6 +199,12 @@ pub const FIELDS: &[FieldMeta] = &[
         section_id: "web_server",
         kind: FieldKind::String,
         description: "Scratch pattern slot, e.g. G1-P2A (Group 1-4, Pattern 1-8, Side A/B). WILL BE OVERWRITTEN during operation.",
+    },
+    FieldMeta {
+        key: "UI_B1_SCRATCH_SLOT",
+        section_id: "web_server",
+        kind: FieldKind::Integer { min: 1, max: 128 },
+        description: "Donner B1 scratch slot (1-128), used when MIDI_DEVICE_FAMILY is b1. WILL BE OVERWRITTEN during operation.",
     },
     FieldMeta {
         key: "UI_AUTO_CONNECT_TO_MIDI",
@@ -359,6 +401,7 @@ pub fn validate_value(key: &str, raw: &str) -> Result<(), Td3Error> {
     match &meta.kind {
         FieldKind::String => validate_non_empty(key, raw)?,
         FieldKind::Integer { min, max } => validate_integer(key, raw, *min, *max)?,
+        FieldKind::Decimal { min, max } => validate_decimal(key, raw, *min, *max)?,
         FieldKind::Bool => validate_bool(key, raw)?,
         FieldKind::Enum { options } => validate_enum(key, raw, options)?,
         FieldKind::ScaleId => validate_non_empty(key, raw)?,
@@ -374,6 +417,25 @@ pub fn validate_value(key: &str, raw: &str) -> Result<(), Td3Error> {
 fn validate_non_empty(key: &str, raw: &str) -> Result<(), Td3Error> {
     if raw.trim().is_empty() {
         return Err(cli_err(format!("'{}' cannot be empty", key)));
+    }
+    Ok(())
+}
+
+fn validate_decimal(key: &str, raw: &str, min: i64, max: i64) -> Result<(), Td3Error> {
+    let parsed: f64 = raw.trim().parse().map_err(|_| {
+        cli_err(format!(
+            "'{}' must be a number in {}..={}, got '{}'",
+            key, min, max, raw
+        ))
+    })?;
+    if !parsed.is_finite() {
+        return Err(cli_err(format!("'{}' must be a finite number", key)));
+    }
+    if parsed < min as f64 || parsed > max as f64 {
+        return Err(cli_err(format!(
+            "'{}' = {} out of range (expected {}..={})",
+            key, parsed, min, max
+        )));
     }
     Ok(())
 }

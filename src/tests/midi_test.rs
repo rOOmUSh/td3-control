@@ -449,6 +449,7 @@ fn bars_resolve_to_loop_count_for_full_pattern() {
     let config = Config {
         mode: Mode::Export,
         midi: MidiRuntime {
+            device_family: crate::device_protocol::DeviceFamily::Td3,
             input_port_name: "TD-3".to_string(),
             output_port_name: "TD-3".to_string(),
             request_timeout: Duration::from_secs(5),
@@ -475,6 +476,7 @@ fn bars_resolve_to_loop_count_for_full_pattern() {
             bind_address: String::new(),
             listen_port: 3030,
             scratch_slot: None,
+            b1_scratch_slot: 128,
             backup_dir: None,
         },
     };
@@ -489,6 +491,7 @@ fn bars_override_loop_count() {
     let config = Config {
         mode: Mode::Export,
         midi: MidiRuntime {
+            device_family: crate::device_protocol::DeviceFamily::Td3,
             input_port_name: "TD-3".to_string(),
             output_port_name: "TD-3".to_string(),
             request_timeout: Duration::from_secs(5),
@@ -515,6 +518,7 @@ fn bars_override_loop_count() {
             bind_address: String::new(),
             listen_port: 3030,
             scratch_slot: None,
+            b1_scratch_slot: 128,
             backup_dir: None,
         },
     };

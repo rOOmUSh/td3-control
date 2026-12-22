@@ -28,6 +28,7 @@ fn schedule_with_period(events: &[(u64, &[u8])], cycle_period_us: u64) -> Auditi
             })
             .collect(),
         cycle_period_us,
+        cycle_period_exact: crate::clock_trim::corrected_micros_ppb(cycle_period_us, 0),
         channel: DEFAULT_AUDITION_CHANNEL,
     }
 }

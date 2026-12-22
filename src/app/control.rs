@@ -1,9 +1,13 @@
 use super::session::CliDeviceSession;
 use crate::config::Config;
+use crate::device_protocol::DeviceFamily;
 use crate::error::Td3Error;
 
-/// Open a MIDI session, download all 64 device slots, and write a
-/// `BackupKind::PreUi` zip to `config.control.backup_dir` (or CWD if unset).
+/// Open a MIDI session, read the whole device bank, and write a backup zip
+/// to `config.control.backup_dir` (or CWD if unset).
+///
+/// TD-3: all 64 slots as a `BackupKind::PreUi` bank zip. Donner B1: all
+/// 128 bodies plus the settings block as a native B1 zip.
 ///
 /// Called from `main::run` before the scratch-pattern confirmation prompt so
 /// the warning box's promise ("a full device bank backup will be created
@@ -14,26 +18,42 @@ use crate::error::Td3Error;
 pub fn run_control_backup_session(
     config: &Config,
 ) -> Result<crate::bank::backup::BackupResult, Td3Error> {
-    let backup_dir_path = match &config.control.backup_dir {
-        Some(p) => std::path::PathBuf::from(p),
-        None => std::env::current_dir()
-            .map_err(|e| Td3Error::CliError(format!("cannot resolve CWD for backup-dir: {}", e)))?,
-    };
-
+    let backup_dir_path = crate::donner_backup::resolve_backup_dir(&config.control.backup_dir)?;
     crate::bank::backup::ensure_backup_dir(&backup_dir_path)?;
 
     let mut session = CliDeviceSession::open(config)?;
 
-    eprintln!("Pre-UI-session backup: reading all 64 device slots...");
-    let mut device = session.bank_device();
-    let bank = crate::bank::import::download_full_bank(&mut device)?;
-
-    let result = crate::bank::backup::write_backup_zip(
-        &backup_dir_path,
-        &bank,
-        crate::bank::backup::BackupKind::PreUi,
-        &config.midi_export_options(),
-    )?;
+    let result = match session.family() {
+        DeviceFamily::Td3 => {
+            eprintln!("Pre-UI-session backup: reading all 64 device slots...");
+            let mut device = session.bank_device();
+            let bank = crate::bank::import::download_full_bank(&mut device)?;
+            crate::bank::backup::write_backup_zip(
+                &backup_dir_path,
+                &bank,
+                crate::bank::backup::BackupKind::PreUi,
+                &config.midi_export_options(),
+            )?
+        }
+        DeviceFamily::DonnerB1 => {
+            eprintln!("Pre-UI-session backup: reading all 128 Donner B1 slots and settings...");
+            let firmware = session.firmware().to_owned();
+            let timeout = session.timeout();
+            let (output, inbox) = session.exchange_parts();
+            let snapshot =
+                crate::donner_backup::download_full_b1_bank(output, inbox, timeout, |done| {
+                    if done % 16 == 0 {
+                        eprintln!("  read {}/128 slots", done);
+                    }
+                })?;
+            let identity = crate::donner_backup::B1BackupIdentity {
+                firmware,
+                input_port: config.midi.input_port_name.clone(),
+                output_port: config.midi.output_port_name.clone(),
+            };
+            crate::donner_backup::write_b1_backup_zip(&backup_dir_path, &snapshot, &identity)?
+        }
+    };
     eprintln!(
         "Pre-UI-session backup written: {} (SHA-256 {}…)",
         result.path.display(),
@@ -45,7 +65,7 @@ pub fn run_control_backup_session(
     Ok(result)
 }
 
-/// Attempt the pre-UI bank backup, returning `Ok(None)` if no TD-3 is
+/// Attempt the pre-UI bank backup, returning `Ok(None)` if no device is
 /// connected so the web UI can still come up in offline mode.
 ///
 /// `PortNotFound` is the only error mapped to "offline". Every other
@@ -63,7 +83,14 @@ pub fn try_pre_ui_backup(
 
 /// Open a short-lived MIDI session and set the TD-3 sequencer clock source
 /// to MIDI USB. Logs the outcome and never propagates a failure.
+///
+/// A Donner B1 session leaves the clock source untouched: LIVE playback
+/// switches it explicitly when it starts and restores it afterwards.
 pub fn force_usb_sync(config: &Config) {
+    if config.midi.device_family != DeviceFamily::Td3 {
+        eprintln!("Clock source left unchanged for the Donner B1 (set at LIVE start).");
+        return;
+    }
     match try_force_usb_sync(config) {
         Ok(()) => eprintln!("Sync source set to USB."),
         Err(err) => eprintln!("Could not force USB sync (continuing anyway): {}", err),

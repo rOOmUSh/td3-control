@@ -25,7 +25,7 @@ import { createStepCard } from '../step-card-view.js';
 import * as state from './multipattern-state.js';
 import * as clipboard from '../progression/progression-clipboard.js';
 import * as preview from './multipattern-preview.js';
-import { slotFor } from '../shared/slot-targets.js';
+import { slotForFamily } from '../shared/slot-targets.js';
 import { hslForIndex } from './multipattern-transport-helpers.js';
 import { escapeHtml as esc } from '../shared/escape-html.js';
 import { createStepLaneDrawer } from '../shared/step-lane-drawer.js';
@@ -45,6 +45,7 @@ import {
     TD3_CHECKBOX as CHECKBOX,
     ROW_MORPH_BOX as MORPH_BOX,
 } from '../shared/button-classes.js';
+import { deviceName } from '../shared/device-name.js';
 
 const PREVIEW_ON  = ' ring-1 ring-primary-fixed text-primary-fixed';
 
@@ -167,7 +168,11 @@ export function renderCard(index) {
 function idColumn(i) {
     const p = i + 1;
     const rowColor = hslForIndex(i);
-    const assigned = slotFor(i, state.getScratchSlot(), state.getAbMode(), state.getSelectedSlot());
+    const family = state.getDeviceFamily();
+    const assigned = slotForFamily(
+        family, i, state.getScratchSlot(), state.getAbMode(),
+        family === 'b1' ? state.getSelectedTarget() : state.getSelectedSlot(),
+    );
     const slotLabel = assigned ? assigned.label : 'SNAPSHOT';
     const slotClass = assigned
         ? 'text-[0.7rem] font-mono px-2 py-0.5 rounded bg-surface-container-highest text-on-surface-variant text-center'
@@ -225,7 +230,7 @@ function previewCol(i) {
     return `
       <div class="flex flex-col items-stretch gap-1">
         <span class="${COL_LABEL}">PREVIEW</span>
-        <button data-action="preview" data-pattern-idx="${esc(i)}" class="${BTN_NEUTRAL}${on ? PREVIEW_ON : ''}" title="TD-3 hardware preview">&#9654; P${esc(p)}</button>
+        <button data-action="preview" data-pattern-idx="${esc(i)}" class="${BTN_NEUTRAL}${on ? PREVIEW_ON : ''}" title="${esc(deviceName())} hardware preview">&#9654; P${esc(p)}</button>
         <label class="${noSaveLabelClass}" title="${esc(noSaveTitle)}">
           <input type="checkbox" data-action="preview-nosave" data-pattern-idx="${esc(i)}" class="${CHECKBOX}" ${noSave ? 'checked' : ''} ${noSaveForced ? 'disabled' : ''}>
           NO SAVE

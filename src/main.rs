@@ -1,8 +1,14 @@
 mod app;
 mod app_env;
+mod audio_clock;
 mod bank;
 mod browser;
+mod clock_trim;
 mod config;
+mod device_protocol;
+mod donner_backup;
+mod donner_pattern;
+mod donner_protocol;
 mod env_metadata;
 mod env_writer;
 mod error;
@@ -81,6 +87,8 @@ fn run_launcher_path() -> Result<(), error::Td3Error> {
         eprintln!();
     }
     formats::mid::set_default_bpm(env.ui_default_bpm);
+    clock_trim::set_trim_ppb(env.clock_trim_ppb);
+    web::clock::pulse_log::configure(env.clock_pulse_log, env.clock_pulse_log_every);
 
     // launcher::run normally never returns when the user clicks Start or
     // Cancel - the launcher app spawns a control-mode child process and
@@ -105,6 +113,8 @@ async fn run() -> Result<(), error::Td3Error> {
         eprintln!();
     }
     formats::mid::set_default_bpm(env.ui_default_bpm);
+    clock_trim::set_trim_ppb(env.clock_trim_ppb);
+    web::clock::pulse_log::configure(env.clock_pulse_log, env.clock_pulse_log_every);
     let config = config::load_config(&env)?;
     match &config.mode {
         config::Mode::Control => {
@@ -139,11 +149,16 @@ fn confirm_scratch_pattern(config: &config::Config) -> Result<(), error::Td3Erro
     let scratch = config.control.scratch_slot.as_ref().ok_or_else(|| {
         error::Td3Error::CliError("control mode requires scratch pattern".to_string())
     })?;
+    let scratch_label = match config.midi.device_family {
+        device_protocol::DeviceFamily::Td3 => scratch.label(),
+        device_protocol::DeviceFamily::DonnerB1 => {
+            device_protocol::DeviceTarget::b1_slot(u32::from(config.control.b1_scratch_slot))
+                .map(|target| target.label())
+                .map_err(|e| error::Td3Error::CliError(e.to_string()))?
+        }
+    };
     if std::env::var("TD3_SKIP_SCRATCH_CONFIRM").as_deref() == Ok("1") {
-        eprintln!(
-            "Scratch slot {} confirmed via launcher GUI.",
-            scratch.label()
-        );
+        eprintln!("Scratch slot {} confirmed via launcher GUI.", scratch_label);
         return Ok(());
     }
     eprintln!();
@@ -153,7 +168,7 @@ fn confirm_scratch_pattern(config: &config::Config) -> Result<(), error::Td3Erro
     eprintln!("  ║                                                              ║");
     eprintln!(
         "  ║  Pattern slot {:<6} will be used as the scratch buffer.     ║",
-        scratch.label()
+        scratch_label
     );
     eprintln!("  ║  This pattern WILL BE OVERWRITTEN during normal operation.   ║");
     eprintln!("  ║                                                              ║");
@@ -164,7 +179,7 @@ fn confirm_scratch_pattern(config: &config::Config) -> Result<(), error::Td3Erro
     eprintln!();
     eprint!(
         "  Continue with {} as scratch pattern? [y/N] ",
-        scratch.label()
+        scratch_label
     );
 
     let mut input = String::new();

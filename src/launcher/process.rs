@@ -23,7 +23,7 @@ pub(crate) fn spawn_control_child(choice: &LauncherChoice) {
     };
     let mut cmd = Command::new(&exe);
     cmd.args(build_control_args(
-        &choice.scratch,
+        &choice.device,
         &choice.midi,
         choice.web_port,
     ))
@@ -33,8 +33,10 @@ pub(crate) fn spawn_control_child(choice: &LauncherChoice) {
     match cmd.spawn() {
         Ok(_child) => {
             eprintln!(
-                "Spawned td3-control child process with scratch slot {} on web port {}.",
-                choice.scratch, choice.web_port
+                "Spawned td3-control child process for {} with scratch slot {} on web port {}.",
+                choice.device.family.display_name(),
+                choice.device.scratch_label(),
+                choice.web_port
             );
         }
         Err(err) => {

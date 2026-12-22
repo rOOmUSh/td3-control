@@ -5,21 +5,45 @@ use eframe::egui;
 use super::midi_probe::{PortListing, ProbeStatus};
 use super::selection::SelectionState;
 use super::web_port::{self, WebPortStatus};
+use crate::device_protocol::DeviceFamily;
 
 const RED: egui::Color32 = egui::Color32::from_rgb(204, 41, 54);
 const RED_HOVER: egui::Color32 = egui::Color32::from_rgb(230, 60, 70);
 const WHITE: egui::Color32 = egui::Color32::WHITE;
 
-pub(crate) fn render_status_row(ui: &mut egui::Ui, status: &ProbeStatus) {
+pub(crate) fn render_family_selector(ui: &mut egui::Ui, family: &mut DeviceFamily) {
+    ui.label(egui::RichText::new("Device").strong());
     ui.horizontal(|ui| {
+        for candidate in [DeviceFamily::Td3, DeviceFamily::DonnerB1] {
+            slot_button(ui, candidate.display_name(), *family == candidate, || {
+                *family = candidate
+            });
+        }
+    });
+    ui.add_space(4.0);
+}
+
+pub(crate) fn render_b1_slot(ui: &mut egui::Ui, slot_text: &mut String) {
+    ui.label(egui::RichText::new("Donner B1 Scratch Slot (1-128)").strong());
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.label("Slot:");
+        ui.add(egui::TextEdit::singleline(slot_text).desired_width(60.0));
+    });
+    ui.label("Select the same slot on the B1 itself: LIVE playback uses the slot the device has selected.");
+}
+
+pub(crate) fn render_status_row(ui: &mut egui::Ui, status: &ProbeStatus, family: DeviceFamily) {
+    ui.horizontal(|ui| {
+        let name = family.display_name();
         let (dot_color, label) = match status {
             ProbeStatus::Connected { port_name } => (
                 egui::Color32::from_rgb(40, 180, 70),
-                format!("TD-3 connected - {}", port_name),
+                format!("{} port found - {}", name, port_name),
             ),
             ProbeStatus::NotFound => (
                 egui::Color32::from_rgb(140, 140, 140),
-                "No TD-3 detected (offline mode)".into(),
+                format!("No {} detected (offline mode)", name),
             ),
             ProbeStatus::DriverError(msg) => (
                 egui::Color32::from_rgb(220, 160, 30),

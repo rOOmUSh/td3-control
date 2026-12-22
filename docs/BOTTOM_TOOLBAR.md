@@ -201,9 +201,21 @@ The `GATE` control sets how long ordinary notes are held during non-saving host 
 
 - `1%` produces the shortest supported note.
 - `50%` is the default and matches the previous host-audition gate.
-- `100%` holds the note for one full step.
+- `100%` holds the note as long as the device can play it and still start the next step on time.
 
 Higher values produce longer notes. Gate also controls the final sounding tail of a tied-note group. Rests, accents, terminal slides, connected TD-3 slide overlap, and the overall pattern cycle length keep their existing behavior.
+
+### The ceiling at high gate values
+
+A TD-3 does not retrigger its envelope until its gate has been low for about 22 milliseconds. Every note is therefore released at least 25 milliseconds before the next step begins, however high the knob is set. Ask for more and you get that ceiling.
+
+Because the reserved interval is a fixed length of time, it costs a larger share of a step as the tempo rises. The longest note a `100%` setting actually produces is:
+
+| BPM | 80 | 100 | 120 | 140 | 180 | 240 |
+| --- | -- | --- | --- | --- | --- | --- |
+| Longest note | 87% | 83% | 80% | 77% | 70% | 60% |
+
+Below the ceiling the knob is exact: a value that fits keeps its precise length. Slides are unaffected, because a slide is deliberately legato and the device glides to the new pitch instead of retriggering.
 
 The control is visible only while `LIVE` is off. Its value is shared by the Control and Progression pages for the current browser session. Turning `LIVE` on hides the control without discarding the value, and an explicit row `NO SAVE` preview continues to use that retained value while the control is hidden.
 

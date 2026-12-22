@@ -153,7 +153,7 @@ fn full_help_mentions_program_name() {
 fn store_outcome_records_start_choice() {
     let outcome = std::sync::Arc::new(std::sync::Mutex::new(LauncherOutcome::default()));
     let choice = LauncherChoice {
-        scratch: "G2-P3B".to_string(),
+        device: crate::launcher::child_args::LauncherDeviceChoice::td3("G2-P3B"),
         persist: true,
         midi: LauncherMidiChoice::EnvDefault,
         web_port: 3030,
@@ -162,7 +162,7 @@ fn store_outcome_records_start_choice() {
     assert!(store_outcome(&outcome, Some(choice)));
 
     let stored = outcome.lock().unwrap().0.clone().unwrap();
-    assert_eq!(stored.scratch, "G2-P3B");
+    assert_eq!(stored.device.scratch, "G2-P3B");
     assert!(stored.persist);
 }
 
@@ -170,7 +170,7 @@ fn store_outcome_records_start_choice() {
 fn store_outcome_records_cancel() {
     let outcome = std::sync::Arc::new(std::sync::Mutex::new(LauncherOutcome(Some(
         LauncherChoice {
-            scratch: "G1-P1A".to_string(),
+            device: crate::launcher::child_args::LauncherDeviceChoice::td3("G1-P1A"),
             persist: false,
             midi: LauncherMidiChoice::EnvDefault,
             web_port: 3030,

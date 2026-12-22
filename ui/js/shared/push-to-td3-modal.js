@@ -24,6 +24,7 @@
 
 import { openModal } from '../bank/bank-modal.js';
 import { toast } from '../bank/bank-toast.js';
+import { deviceName } from './device-name.js';
 
 /**
  * Open the push-to-TD-3 confirmation modal.
@@ -63,7 +64,7 @@ export function openPushToTd3Modal(opts) {
     }
 
     const n = patterns.length;
-    const modalTitle = title || `Push ${n} pattern${n === 1 ? '' : 's'} to TD-3`;
+    const modalTitle = title || `Push ${n} pattern${n === 1 ? '' : 's'} to ${deviceName()}`;
     const intro = introText
         || `This will overwrite the following ${n} device slot${n === 1 ? '' : 's'} `
            + 'with the current pattern(s) (P1 → first target, P2 → second, etc.):';
@@ -142,7 +143,7 @@ export function openPushToTd3Modal(opts) {
                 const t = targets[i];
                 const pat = patterns[i];
                 try {
-                    await api.savePattern(t.group, t.pattern, t.side, pat);
+                    await api.savePatternAt(t, pat);
                     setStatus(`Wrote P${i + 1} → ${t.label}`);
                 } catch (err) {
                     // Throw so openModal keeps the dialog open and toasts

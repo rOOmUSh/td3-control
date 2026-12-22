@@ -256,6 +256,7 @@ fn pending_update_waits_for_due_note_off_before_replacing_boundary() {
             },
         ],
         cycle_period_us: 1_000,
+        cycle_period_exact: crate::clock_trim::corrected_micros_ppb(1_000, 0),
         channel: DEFAULT_AUDITION_CHANNEL,
     };
     let mut next_event = 0usize;
@@ -285,9 +286,12 @@ fn pending_update_waits_for_due_note_off_before_replacing_boundary() {
 
 #[test]
 fn schedule_gate_offsets_follow_straight_and_triplet_steps() {
+    // Gates below the retrigger ceiling, which at 120 BPM is 96 of 120
+    // straight ticks and 136 of 160 triplet ticks. The ceiling itself is
+    // covered in `gate_guard_tests`.
     let cases = [
-        (false, [(25, 31_250), (50, 62_500), (100, 125_000)]),
-        (true, [(25, 41_666), (50, 83_333), (100, 166_666)]),
+        (false, [(25, 31_250), (50, 62_500), (75, 93_750)]),
+        (true, [(25, 41_666), (50, 83_333), (75, 125_000)]),
     ];
 
     for (triplet, expected_offsets) in cases {
@@ -344,7 +348,9 @@ fn schedule_gate_applies_to_final_tied_step_tail() {
     steps[1] = Step::new(0, Transpose::Normal, Accent::Off, Slide::Off, Time::Tie);
     let pattern = Pattern::new(false, 2, steps).unwrap();
 
-    for (gate_percent, expected_offset_us) in [(25, 156_250), (50, 187_500), (100, 250_000)] {
+    // At 100 the tail stops at the retrigger ceiling, 216 of the group's
+    // 240 ticks, rather than on the cycle boundary.
+    for (gate_percent, expected_offset_us) in [(25, 156_250), (50, 187_500), (100, 225_000)] {
         let schedule = prepare_schedule_with_gate(
             &pattern,
             CENTIBPM_120,
@@ -361,6 +367,12 @@ fn schedule_gate_applies_to_final_tied_step_tail() {
         assert_eq!(note_offs.len(), 1);
         assert_eq!(note_offs[0].offset_us, expected_offset_us);
         assert_eq!(schedule.cycle_period_us, 250_000);
+        assert!(
+            note_offs[0].offset_us < schedule.cycle_period_us,
+            "a tied tail must release before the cycle repeats, got {} of {}",
+            note_offs[0].offset_us,
+            schedule.cycle_period_us
+        );
     }
 }
 
@@ -452,16 +464,20 @@ fn schedule_gate_preserves_terminal_and_connected_slide_timing() {
 }
 
 #[test]
-fn full_step_note_off_sorts_before_following_note_on() {
+fn full_gate_note_off_and_next_note_on_never_share_an_offset() {
     let pattern = uniform_pattern(normal_c(), 2, false);
     let schedule =
         prepare_schedule_with_gate(&pattern, CENTIBPM_120, 100, DEFAULT_AUDITION_CHANNEL).unwrap();
-    let boundary_statuses: Vec<_> = schedule
+    let statuses_at_step_boundary: Vec<_> = schedule
         .events
         .iter()
         .filter(|event| event.offset_us == 125_000)
         .map(|event| event.bytes[0] & 0xF0)
         .collect();
 
-    assert_eq!(boundary_statuses, vec![0x80, 0x90]);
+    assert_eq!(
+        statuses_at_step_boundary,
+        vec![0x90],
+        "only the Note On belongs on the step boundary at full gate"
+    );
 }

@@ -10,6 +10,10 @@ pub struct PatternSlotArgs {
 
 #[derive(Args, Debug, Clone)]
 pub struct MidiDeviceArgs {
+    /// Device family behind the MIDI ports: td3 or b1 (defaults to MIDI_DEVICE_FAMILY from TD3_CONFIG.env)
+    #[arg(long = "device-family")]
+    pub device_family: Option<String>,
+
     /// MIDI input port name (defaults to MIDI_PORT_SUBSTRING from TD3_CONFIG.env)
     #[arg(long = "midi-in")]
     pub midi_in: Option<String>,
@@ -175,6 +179,10 @@ pub struct ControlArgs {
     /// Scratch pattern slot, e.g. G1P1A or G1-P1A (defaults to UI_SCRATCH_PATTERN from TD3_CONFIG.env)
     #[arg(long = "scratch-pattern")]
     pub scratch_pattern: Option<String>,
+
+    /// Donner B1 scratch slot 1-128 (defaults to UI_B1_SCRATCH_SLOT from TD3_CONFIG.env)
+    #[arg(long = "b1-scratch-slot")]
+    pub b1_scratch_slot: Option<u16>,
 
     /// HTTP server port (defaults to WEB_PORT from TD3_CONFIG.env)
     #[arg(long = "port")]
