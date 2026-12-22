@@ -18,7 +18,7 @@ It combines:
 
 The app runs locally. There is no cloud account, no remote service, and no browser extension.
 
-## New in v1.4.0: Donner B1
+## New in v1.4: Donner B1
 
 - Donner B1 support: pattern load and save, all 128 slots, `LIVE` and `NO-LIVE` playback, and a full backup at startup. See [Donner B1](#donner-b1).
 - The launcher selects the device and its MIDI ports by itself when only one compatible device is connected.
@@ -55,7 +55,7 @@ User-confirmed hardware and firmware reports:
 
 ### 1. Download
 
-Download the latest release zip from the [Releases page](https://github.com/roomush/td3-control/releases).
+Download the zip for your system from the [latest release page](https://github.com/rOOmUSh/td3-control/releases/latest). The links for Windows, macOS and Linux are at the top.
 
 Choose the package for your platform:
 

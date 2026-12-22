@@ -1,6 +1,6 @@
 [package]
 name = "td3-control"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -20,12 +20,12 @@ axum = "0.8"
 reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
 rust-embed = { version = "8", features = ["mime-guess", "include-exclude"] }
 mime_guess = "2"
-eframe = { version = "0.36", default-features = false, features = ["default_fonts", "glow"] }
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow"] }
 webbrowser = "1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 sha2 = "0.11"
-rusqlite = { version = "0.40.2", features = ["bundled"] }
-rfd = { version = "0.17.2", default-features = false, features = ["common-controls-v6", "xdg-portal"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6", "xdg-portal"] }
 
 # Windows-only: raise the system timer resolution to 1 ms and bump the
 # MIDI clock thread to TIME_CRITICAL priority so `thread::sleep` doesn't
@@ -36,11 +36,11 @@ rfd = { version = "0.17.2", default-features = false, features = ["common-contro
 # platform you're compiling for is not supported". Windows and macOS get
 # their backend unconditionally, Linux has to be told which to use.
 [target.'cfg(target_os = "linux")'.dependencies]
-eframe = { version = "0.36", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media", "Win32_Media_Audio", "Win32_Security", "Win32_System_Performance", "Win32_System_Threading"] }
-windows = { version = "0.62.2", features = ["Devices_Enumeration", "Devices_Midi", "Foundation", "Foundation_Collections"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Media", "Win32_Media_Audio", "Win32_Security", "Win32_System_Performance", "Win32_System_Threading"] }
+windows = { version = "0.101", features = ["Devices_Enumeration", "Devices_Midi", "Foundation", "Foundation_Collections"] }
 
 # Build-script only. `png` decodes the committed icon artwork into the raw
 # RGBA the launcher window needs; `winresource` compiles the same artwork

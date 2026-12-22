@@ -206,8 +206,42 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Write release notes
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          base="https://github.com/${REPO}/releases/download/${TAG}"
+          row() {
+            local file="td3-control-${TAG}-$2.zip"
+            test -f "dist/${file}" || { echo "missing dist/${file}" >&2; exit 1; }
+            echo "| $1 | [${file}](${base}/${file}) |"
+          }
+          awk -v heading="## v${version} " '
+            index($0 " ", heading) == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > section.md
+          grep -q '[^[:space:]]' section.md || { echo "no CHANGELOG.md section for ${TAG}" >&2; exit 1; }
+          {
+            echo "## Downloads"
+            echo
+            echo "| System | File |"
+            echo "| --- | --- |"
+            row "Windows x64" windows-x86_64
+            row "macOS Apple Silicon" macos-aarch64
+            row "macOS Intel" macos-x86_64
+            row "Linux x64" linux-x86_64
+            echo
+            echo "## What is new"
+            cat section.md
+            echo "[Full changelog](https://github.com/${REPO}/blob/${TAG}/CHANGELOG.md)"
+          } > release-notes.md
       - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           files: dist/*.zip
-          body_path: CHANGELOG.md
+          body_path: release-notes.md
           fail_on_unmatched_files: true

@@ -118,7 +118,7 @@ mod platform {
             let name = device_info
                 .Name()
                 .map_err(|error| format!("WinRT MIDI device name: {}", error))?;
-            names.push(name.to_string());
+            names.push(name.to_string_lossy());
         }
         Ok(names)
     }

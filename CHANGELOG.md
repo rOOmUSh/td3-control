@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.4.1 - 2026-12-22
+
+### Changed
+
+- The release page starts with download links for each system and lists only the changes of that version.
+- Updated `eframe` to 0.38.1, `rfd` to 0.18.0, `rusqlite` to 0.44.0, `windows` and `windows-sys` to 0.101.0.
+
+### Compatibility
+
+- Pattern files, saved libraries, configuration files and device communication are unchanged from v1.4.0.
+
 ## v1.4.0 - 2026-12-21
 
 ### Added
